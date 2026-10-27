@@ -37,8 +37,8 @@
 
 namespace Arcane::Text
 {
-    ARC_CONSTANT("data-structure shape; TE1-3's leaf-size benchmark (spec s3.1, s11.5) fixes it -- not a user tunable")
-    inline constexpr std::uint32_t kRopeLeafTarget = 512;
+    ARC_CONSTANT("measured (TE1-3, Release, 100 MB log, medians of 3 runs): 1024 B leaves were the fastest of 128/256/512/1024 on random edits (34.0 us), row seeks (1.26 us) and cross-thread edit+snapshot (37.8 us) and have the lowest node count (102401 leaves, 1.12 heap bytes per byte) -- see the TE1-3 report")
+    inline constexpr std::uint32_t kRopeLeafTarget = 1024;
     ARC_CONSTANT("B+ tree fan-out: a data-structure invariant; min = max / 2 keeps every split legal")
     inline constexpr std::uint32_t kRopeMaxChildren = 12;
     ARC_CONSTANT("B+ tree fan-out: half of kRopeMaxChildren (the split invariant)")
