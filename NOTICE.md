@@ -49,6 +49,12 @@ Reimplemented (not vendored):
   Copyright (c) Microsoft Corporation. Constants and cascade structure are adopted
   verbatim. Their test fixtures are vendored under `ThirdParty/playwright-fixtures/`
   and used as a conformance corpus.
+- **Zed's `sum_tree`** -- `Source/Editor/ArcaneText/src/Arcane/Text/Core/Rope.*` is a concrete
+  B+ tree rope whose design (per-node cached summaries, seeking on one dimension
+  while accumulating another, persistent path-copying nodes) is informed by
+  `crates/sum_tree` from zed-industries/zed, Apache License 2.0, Copyright
+  Zed Industries, Inc. No code was ported; the attribution is a courtesy
+  (text-editor spec s3.1, s10). Zed's GPL crates were design reference only.
 
 Fonts shipped under `data/font/`:
 
