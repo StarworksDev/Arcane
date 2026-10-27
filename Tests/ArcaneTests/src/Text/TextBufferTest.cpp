@@ -300,3 +300,152 @@ TEST_CASE("TextBuffer: random edit/undo/redo/save sequences match a std::string 
         RC_ASSERT(buf.Text().ToString() == states.back());
     });
 }
+
+TEST_CASE("TextBuffer: Edit reports whether the batch was applied", "[text-buffer]")
+{
+    TextBuffer buf(Rope::FromUtf8("abc"), EolMap{});
+    SelectionSet s;
+    buf.BeginTransaction(s);
+    CHECK(buf.Edit(std::vector<EditOp>{ { { 1, 1 }, "X" } }));
+    CHECK(buf.Edit(std::vector<EditOp>{ { { 0, 0 }, "" } }));   // a no-op batch is applied (nothing to do)
+    buf.EndTransaction(s);
+    CHECK(buf.Text().ToString() == "aXbc");
+}
+
+#ifdef NDEBUG
+TEST_CASE("TextBuffer: Release refuses an invalid batch and an Edit outside a transaction", "[text-buffer]")
+{
+    TextBuffer buf(Rope::FromUtf8("abc"), EolMap{});
+    SelectionSet s;
+    CHECK_FALSE(buf.Edit(std::vector<EditOp>{ { { 0, 0 }, "X" } }));   // outside a transaction
+    buf.BeginTransaction(s);
+    CHECK_FALSE(buf.Edit(std::vector<EditOp>{ { { 2, 9 }, "X" } }));   // out of range
+    CHECK_FALSE(buf.Edit(std::vector<EditOp>{ { { 2, 3 }, "X" }, { { 0, 1 }, "Y" } }));   // unsorted
+    buf.EndTransaction(s);
+    CHECK(buf.Text().ToString() == "abc");
+    CHECK(buf.Version() == 0u);
+    CHECK_FALSE(buf.Dirty());
+}
+
+TEST_CASE("TextBuffer: Release refuses mutation from an observer callback", "[text-buffer]")
+{
+    struct Mutator final : EditObserver
+    {
+        TextBuffer* buf = nullptr;
+        bool edited = true, undone = true;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            SelectionSet s;
+            edited = buf->Edit(std::vector<EditOp>{ { { 0, 0 }, "Z" } });
+            undone = buf->Undo(s);
+            buf->MarkSaved();
+        }
+    };
+    TextBuffer buf(Rope::FromUtf8("abc"), EolMap{});
+    Mutator m;
+    m.buf = &buf;
+    buf.AddObserver(m);
+    SelectionSet s;
+    Commit(buf, s, { { { 0, 0 }, "X" } });
+    CHECK_FALSE(m.edited);
+    CHECK_FALSE(m.undone);
+    CHECK(buf.Text().ToString() == "Xabc");
+    CHECK(buf.Dirty());
+    buf.RemoveObserver(m);
+}
+#endif
+
+TEST_CASE("TextBuffer: an observer may add or remove observers from its callback", "[text-buffer]")
+{
+    struct Plain final : EditObserver
+    {
+        int calls = 0;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override { ++calls; }
+    };
+    struct Remover final : EditObserver
+    {
+        TextBuffer* buf = nullptr;
+        int calls = 0;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            ++calls;
+            buf->RemoveObserver(*this);
+        }
+    };
+    struct Adder final : EditObserver
+    {
+        TextBuffer* buf = nullptr;
+        EditObserver* other = nullptr;
+        int calls = 0;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            ++calls;
+            buf->AddObserver(*other);
+        }
+    };
+    TextBuffer buf(Rope::FromUtf8("abc"), EolMap{});
+    SelectionSet s;
+    Remover remover;
+    remover.buf = &buf;
+    Plain tail, added;
+    buf.AddObserver(remover);
+    buf.AddObserver(tail);
+    Commit(buf, s, { { { 0, 0 }, "1" } });
+    CHECK(remover.calls == 1);
+    CHECK(tail.calls == 1);
+    Commit(buf, s, { { { 0, 0 }, "2" } });
+    CHECK(remover.calls == 1);   // removed afterwards
+    CHECK(tail.calls == 2);
+    Adder adder;
+    adder.buf = &buf;
+    adder.other = &added;
+    buf.AddObserver(adder);
+    Commit(buf, s, { { { 0, 0 }, "3" } });
+    CHECK(adder.calls == 1);
+    CHECK(added.calls == 0);   // added mid-pass: joins from the next batch
+    Commit(buf, s, { { { 0, 0 }, "4" } });
+    CHECK(added.calls == 1);
+    buf.RemoveObserver(tail);
+    buf.RemoveObserver(adder);
+    buf.RemoveObserver(added);
+}
+
+TEST_CASE("TextBuffer: undo/redo notify observers only after the step is final", "[text-buffer]")
+{
+    struct Probe final : EditObserver
+    {
+        const TextBuffer* buf = nullptr;
+        bool dirtyAtCall = true;
+        std::uint64_t changeAtCall = 99;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            dirtyAtCall = buf->Dirty();
+            changeAtCall = buf->ChangeId();
+        }
+    };
+    TextBuffer buf(Rope::FromUtf8("abc"), EolMap{});
+    SelectionSet s;
+    Commit(buf, s, { { { 0, 0 }, "X" } });
+    Probe probe;
+    probe.buf = &buf;
+    buf.AddObserver(probe);
+    REQUIRE(buf.Undo(s));
+    CHECK_FALSE(probe.dirtyAtCall);   // already back at the saved state
+    CHECK(probe.changeAtCall == 0u);
+    buf.RemoveObserver(probe);
+}
+
+TEST_CASE("TextBuffer: touching replacements invert apart, so an anchor between them returns home", "[text-buffer][text-anchor]")
+{
+    TextBuffer buf(Rope::FromUtf8("ab"), EolMap{});
+    AnchorSet marks;
+    const AnchorSet::Id m = marks.Add({ 1, Bias::Left });
+    buf.RegisterAnchors(marks);
+    SelectionSet s;
+    Commit(buf, s, { { { 0, 1 }, "X" }, { { 1, 2 }, "Y" } });
+    CHECK(buf.Text().ToString() == "XY");
+    REQUIRE(buf.Undo(s));
+    CHECK(buf.Text().ToString() == "ab");
+    CHECK(marks.Get(m).offset == 1u);
+    buf.UnregisterAnchors(marks);
+}

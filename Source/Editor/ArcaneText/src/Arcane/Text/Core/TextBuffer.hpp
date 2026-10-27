@@ -56,11 +56,19 @@ namespace Arcane::Text
 
     enum class TransactionKind : std::uint8_t { Other, Typing, Deleting };
 
+    // Observers must not mutate the buffer: read-only access only. Edit,
+    // Begin/EndTransaction, Undo, Redo and MarkSaved from a callback are
+    // refused. Add/RemoveObserver from a callback is safe: notification walks
+    // a snapshot of the list, so an observer removed during a pass may still
+    // receive that pass's in-flight call. An observer must be removed before
+    // it is destroyed.
     class ARC_TEXT_API EditObserver   // exported like ArcaneEdit's ICommand: the exe derives from it
     {
     public:
         virtual ~EditObserver() = default;
         // After every applied batch, with its shifts in pre-batch coordinates.
+        // For Undo/Redo the call comes after the whole step is final (text,
+        // Eols(), ChangeId(), Dirty()).
         virtual void OnBufferEdited(std::span<const EditShift> edits, std::uint64_t version) = 0;
     };
 
@@ -86,7 +94,11 @@ namespace Arcane::Text
         void BeginTransaction(const SelectionSet& before, TransactionKind kind);
         void EndTransaction(const SelectionSet& after);
         [[nodiscard]] bool InTransaction() const noexcept { return m_depth > 0; }
-        void Edit(std::span<const EditOp> ops);   // sorted, non-overlapping; inside a transaction
+        // Sorted, non-overlapping; inside a transaction. true: applied (a
+        // no-op batch counts); false: refused (invalid batch, outside a
+        // transaction, or while observers are being notified) -- logged, and
+        // an assert in Debug.
+        bool Edit(std::span<const EditOp> ops);
 
         bool Undo(SelectionSet& sels);
         bool Redo(SelectionSet& sels);
@@ -96,9 +108,11 @@ namespace Arcane::Text
         [[nodiscard]] std::size_t UndoDepth() const noexcept { return m_undo.size(); }
         [[nodiscard]] std::size_t RedoDepth() const noexcept { return m_redo.size(); }
 
+        // The returned span is invalidated by the next edit.
         std::span<const EditLogEntry> EditsSince(std::uint64_t version) const;
         [[nodiscard]] bool EditLogCovers(std::uint64_t version) const noexcept;   // false: invalidate everything
 
+        // An AnchorSet / EditObserver must be unregistered before it is destroyed.
         void RegisterAnchors(AnchorSet& set);
         void UnregisterAnchors(AnchorSet& set) noexcept;
         void AddObserver(EditObserver& observer);
@@ -121,7 +135,9 @@ namespace Arcane::Text
             bool sealed = false;                          // a boundary followed it: it never merges again
         };
 
-        EditBatch ApplyOps(std::span<const EditOp> ops);
+        EditBatch ApplyOps(std::span<const EditOp> ops, bool deferNotify);
+        void Notify(std::span<const EditShift> edits, std::uint64_t version);
+        void FlushPending();
         void ApplyInverse(const EditBatch& batch);
         void ApplyForward(const EditBatch& batch);
         void Commit(UndoEntry&& entry);
@@ -136,6 +152,9 @@ namespace Arcane::Text
         std::vector<UndoEntry> m_redo;
         std::optional<UndoEntry> m_open;   // the outermost transaction being built
         int m_depth = 0;
+        bool m_notifying = false;
+        struct PendingNotice { std::vector<EditShift> shifts; std::uint64_t version; };
+        std::vector<PendingNotice> m_pending;   // Undo/Redo notices, flushed once the step is final
         std::vector<EditLogEntry> m_log;
         std::vector<AnchorSet*> m_anchorSets;
         std::vector<EditObserver*> m_observers;

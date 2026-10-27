@@ -1,9 +1,11 @@
 #include <Arcane/Text/Core/TextBuffer.hpp>
 
+#include <Arcane/Base/Log.hpp>
 #include <Arcane/Core/Constant.hpp>
 
 #include <algorithm>
 #include <cassert>
+#include <utility>
 
 namespace Arcane::Text
 {
@@ -18,10 +20,11 @@ namespace Arcane::Text
         }
 
         // In range, sorted, disjoint, strictly increasing begins (spec s3.3).
-        bool OpsAreValid(std::span<const EditOp> ops, ByteOffset size) noexcept
+        bool OpsAreValid(std::span<const EditOp> ops, ByteOffset size, bool checkText) noexcept
         {
             for (std::size_t i = 0; i < ops.size(); ++i)
             {
+                if (checkText) assert(ops[i].text.find('\r') == std::string::npos && "EditOp text is LF-only; the caller normalizes");
                 const ByteRange r = ops[i].range;
                 if (r.begin > r.end || r.end > size) return false;
                 if (i > 0 && (r.begin < ops[i - 1].range.end || r.begin <= ops[i - 1].range.begin)) return false;
@@ -42,6 +45,8 @@ namespace Arcane::Text
 
     void TextBuffer::MarkSaved()
     {
+        assert(!m_notifying && m_depth == 0 && "MarkSaved inside a transaction or an observer callback");
+        if (m_notifying || m_depth > 0) return;
         m_savedChangeId = m_changeId;
         BreakUndoGroup();   // a save is a grouping boundary (spec s3.3)
     }
@@ -50,6 +55,8 @@ namespace Arcane::Text
 
     void TextBuffer::BeginTransaction(const SelectionSet& before, TransactionKind kind)
     {
+        assert(!m_notifying && "BeginTransaction from an observer callback");
+        if (m_notifying) return;
         if (m_depth++ > 0) return;
         m_open.emplace();
         m_open->before = before;
@@ -59,8 +66,9 @@ namespace Arcane::Text
 
     void TextBuffer::EndTransaction(const SelectionSet& after)
     {
+        assert(!m_notifying && "EndTransaction from an observer callback");
         assert(m_depth > 0 && "EndTransaction without BeginTransaction");
-        if (m_depth == 0 || --m_depth > 0) return;
+        if (m_notifying || m_depth == 0 || --m_depth > 0) return;
         UndoEntry entry = std::move(*m_open);
         m_open.reset();
         if (entry.batches.empty() && !entry.eolAfter) return;   // empty transactions are dropped
@@ -68,20 +76,46 @@ namespace Arcane::Text
         Commit(std::move(entry));
     }
 
-    void TextBuffer::Edit(std::span<const EditOp> ops)
+    bool TextBuffer::Edit(std::span<const EditOp> ops)
     {
+        assert(!m_notifying && "TextBuffer::Edit from an observer callback");
         assert(m_depth > 0 && "TextBuffer::Edit outside a transaction");
-        if (m_depth == 0) return;
-        EditBatch batch = ApplyOps(ops);
-        if (batch.records.empty()) return;
-        m_open->batches.push_back(std::move(batch));
+        if (m_notifying || m_depth == 0)
+        {
+            ARC_WARN("TextBuffer::Edit refused: {}", m_notifying ? "called from an observer callback" : "outside a transaction");
+            return false;
+        }
+        if (!OpsAreValid(ops, m_rope.Size(), true))
+        {
+            assert(false && "EditOp ranges must be in range, sorted, disjoint, with strictly increasing begins");
+            ARC_WARN("TextBuffer::Edit refused: ops are out of range, unsorted, overlapping or not strictly increasing");
+            return false;
+        }
+        EditBatch batch = ApplyOps(ops, false);
+        if (!batch.records.empty()) m_open->batches.push_back(std::move(batch));
+        return true;
     }
 
-    TextBuffer::EditBatch TextBuffer::ApplyOps(std::span<const EditOp> ops)
+    void TextBuffer::Notify(std::span<const EditShift> edits, std::uint64_t version)
+    {
+        const std::vector<EditObserver*> snapshot = m_observers;   // Add/RemoveObserver in a callback is safe
+        m_notifying = true;
+        for (EditObserver* o : snapshot) o->OnBufferEdited(edits, version);
+        m_notifying = false;
+    }
+
+    void TextBuffer::FlushPending()
+    {
+        std::vector<PendingNotice> pending = std::move(m_pending);
+        m_pending.clear();
+        for (const PendingNotice& p : pending) Notify(p.shifts, p.version);
+    }
+
+    TextBuffer::EditBatch TextBuffer::ApplyOps(std::span<const EditOp> ops, bool deferNotify)
     {
         EditBatch batch;
         const Rope before = m_rope;
-        if (!OpsAreValid(ops, before.Size()))
+        if (!OpsAreValid(ops, before.Size(), false))
         {
             assert(false && "EditOp ranges must be in range, sorted, disjoint, with strictly increasing begins");
             return batch;
@@ -122,7 +156,8 @@ namespace Arcane::Text
         if (m_log.size() > 2 * kEditLogKeep)
             m_log.erase(m_log.begin(), m_log.end() - static_cast<std::ptrdiff_t>(kEditLogKeep));
         for (AnchorSet* set : m_anchorSets) set->Shift(shifts);
-        for (EditObserver* o : m_observers) o->OnBufferEdited(shifts, m_version);
+        if (deferNotify) m_pending.push_back({ std::move(shifts), m_version });
+        else Notify(shifts, m_version);
         return batch;
     }
 
@@ -133,17 +168,19 @@ namespace Arcane::Text
         for (const EditRecord& r : batch.records)
         {
             const ByteRange range{ r.newBegin, r.newBegin + r.newText.size() };
-            if (!ops.empty() && ops.back().range.end == range.begin)
+            if (!ops.empty() && ops.back().range.end == range.begin
+                && (ops.back().range.Empty() || ops.back().range.begin == range.begin))
             {
-                // Touching records (two adjacent deletions) invert to one op:
-                // nothing lies between them after the batch.
+                // Only ops that would collide merge (two adjacent deletions
+                // invert to ops at one offset); other touching ops stay apart
+                // so anchors between them keep their place.
                 ops.back().range.end = range.end;
                 ops.back().text += r.oldText;
                 continue;
             }
             ops.push_back({ range, r.oldText });
         }
-        ApplyOps(ops);
+        ApplyOps(ops, true);
         m_eols.Restore(batch.eolRemoved);   // back in pre-batch rows now
     }
 
@@ -152,7 +189,7 @@ namespace Arcane::Text
         std::vector<EditOp> ops;
         ops.reserve(batch.records.size());
         for (const EditRecord& r : batch.records) ops.push_back({ r.range, r.newText });
-        ApplyOps(ops);
+        ApplyOps(ops, true);
     }
 
     void TextBuffer::Commit(UndoEntry&& entry)
@@ -165,7 +202,8 @@ namespace Arcane::Text
 
     bool TextBuffer::Undo(SelectionSet& sels)
     {
-        if (m_depth > 0 || m_undo.empty()) return false;
+        assert(!m_notifying && "Undo from an observer callback");
+        if (m_notifying || m_depth > 0 || m_undo.empty()) return false;
         UndoEntry entry = std::move(m_undo.back());
         m_undo.pop_back();
         for (auto it = entry.batches.rbegin(); it != entry.batches.rend(); ++it) ApplyInverse(*it);
@@ -174,12 +212,14 @@ namespace Arcane::Text
         sels = entry.before;
         entry.sealed = true;
         m_redo.push_back(std::move(entry));
+        FlushPending();
         return true;
     }
 
     bool TextBuffer::Redo(SelectionSet& sels)
     {
-        if (m_depth > 0 || m_redo.empty()) return false;
+        assert(!m_notifying && "Redo from an observer callback");
+        if (m_notifying || m_depth > 0 || m_redo.empty()) return false;
         UndoEntry entry = std::move(m_redo.back());
         m_redo.pop_back();
         for (const EditBatch& b : entry.batches) ApplyForward(b);
@@ -187,6 +227,7 @@ namespace Arcane::Text
         m_changeId = entry.idAfter;
         sels = entry.after;
         m_undo.push_back(std::move(entry));
+        FlushPending();
         return true;
     }
 
