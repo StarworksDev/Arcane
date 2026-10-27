@@ -2011,6 +2011,7 @@ project "ArcaneTests"
     }
 
     includedirs {
+        "%{prj.location}/src",   -- Text/*Test.cpp include "Helpers/SettingsSweep.hpp" like the root-level tests (text-editor TE1-1)
         "%{wks.location}/Source/Programs/ArcaneEditor/src",  -- ConsoleBuffer.hpp for the [editor] test
         "%{IncludeDir.nlohmann}",
         "%{IncludeDir.picosha2}",

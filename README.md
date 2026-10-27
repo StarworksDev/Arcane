@@ -322,7 +322,7 @@ the C++ solution.
 |---|---|
 | `Source/Runtime/` | Runtime module DLLs, every host (servers included): `ArcaneCore` (Base, Config, Jobs, Platform, Cli, reflection), `ArcaneNet`, `ArcaneCrypto`, `ArcaneAssets`, `ArcaneScene`, `ArcanePhysics2D`, `ArcaneSim`, `ArcaneEngine` (runtime, plugin host, projects). Include root `#include <Arcane/...>`. No game references. |
 | `Source/Client/` | Client module DLLs, windowed hosts: `ArcaneWindow`, `ArcaneInput`, `ArcaneAudio`, `ArcaneRender` (NRI, the render graph, Batcher2D), `ArcaneImGui`, `ArcaneClient`. |
-| `Source/Developer/`, `Source/Editor/` | `ArcaneAssetPipeline` (cook importers), `ArcaneVerify` (the verify harness), `ArcaneEdit`. |
+| `Source/Developer/`, `Source/Editor/` | `ArcaneAssetPipeline` (cook importers), `ArcaneVerify` (the verify harness), `ArcaneEdit`, `ArcaneText` (the text editor's core: rope, buffer, syntax, vim). |
 | `Source/Programs/` | `arccook` (command-line cooker), `arcbuild` (game-project build driver: Premake, then MSBuild, Make, Ninja, or xcodebuild), `ArcaneRuntime` (windowed runtime host), `ArcaneEditor` (editor host), `ArcaneServer` (dedicated server host, Runtime modules only), `ArcaneCrashReporter` (Windows-only crash and hang reporter). |
 | `Tests/` | `ArcaneTests` (Catch2 suite, its data and reference images) and `Fixtures/` (hot-reload modules, process/death fixtures, game-module fixtures). |
 | `ArcaneHub/` | Tauri and Svelte launcher. Recents, and on Windows the `.arcproj` file association. |

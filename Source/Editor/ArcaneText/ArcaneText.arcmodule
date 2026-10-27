@@ -1,0 +1,15 @@
+{
+  "name": "ArcaneText",
+  "type": "Editor",
+  "dependencies": {
+    "public": [
+      "ArcaneCore"
+    ],
+    "private": []
+  },
+  "thirdParty": {
+    "public": [],
+    "private": []
+  },
+  "platforms": {}
+}
