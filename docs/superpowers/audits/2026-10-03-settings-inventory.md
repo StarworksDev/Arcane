@@ -206,6 +206,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `remote.server.frameBudgetMs` | milliseconds of remote commands a host drains per tick (the remote dispatcher, Dispatcher.cpp; Dev; spec s4.3) | Servitor P0 task 8, 2026-10-14 |
 | (none) | `remote.server.queueDepth` | remote requests a host queues before it answers host.busy queue-full (Dispatcher.cpp; Dev; ruling B-1) | Servitor P0 task 8, 2026-10-14 |
 | (none) | `editor.remote.enable` | whether the editor serves the remote-control surface on 127.0.0.1 (EditorAppFrame.cpp; Dev; spec 0.4(b)). Inventoried as an "Existing cvars (e)" row beside `editor.automation.windowedFrameCapture`, not as a frozen name: ArcaneTests does not compile EditorAppFrame.cpp, and the forward sweep-coverage case requires every frozen name to be registered in the test process (Task 11 controller ruling A) | Servitor P0 task 11, 2026-10-14 |
+| (none) | `editor.text.undoGroupMs`, `editor.text.undoMemoryMB` | the text editor's settings (text-editor spec s8), declared by `TextSettings` | text-editor plan TE1-9 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1618,6 +1619,13 @@ Tunables inside the stores that are not already listed under the viewport and la
 | …TextureMetaSettings.hpp:39 | maxSize default | 0 (unlimited) | SETTING | assets.import.texture.maxSize | TextureMetaSettings | Editor | Project | Live | 0..16384 | N | — |
 | App/EditorApp.cpp:1655-1656 | layout dir | %LOCALAPPDATA%\Arcane\editor\layouts | CONSTANT | — | — | — | — | — | — | N | rung location (s11.1), not a value |
 | App/EditorApp.cpp:98-99, :259-260; Viewport/ViewportSettings.hpp:72-73; Panels/InspectorWindows.cpp:507-508 | ini section names | "EditorPlayMode"/"State", … | CONSTANT | — | — | — | — | — | — | N | file format |
+
+### Text editor (post-freeze addition: text-editor spec s8, plan chunk TE1)
+
+| file:line | symbol | value (unit) | verdict | proposed cvar name | struct | aud | scope | apply | range | det | why |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Source/Editor/ArcaneText/src/Arcane/Text/Core/TextBuffer.hpp (UndoPolicy) | undo grouping window | 300 ms | SETTING | editor.text.undoGroupMs | TextSettings | Editor | Pref-M | Live | 0..5000 | N | spec s3.3: typing within the window is one undo step (TE1-9) |
+| Source/Editor/ArcaneText/src/Arcane/Text/Core/TextBuffer.hpp (UndoPolicy) | undo memory cap | 64 MB | SETTING | editor.text.undoMemoryMB | TextSettings | Editor Dev | Pref-M | Live | 1..4096 | N | spec s3.3: per-document history cap, oldest dropped first; a limit, so Dev (TE1-9) |
 
 ### Existing cvars (e)
 

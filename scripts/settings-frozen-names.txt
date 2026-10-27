@@ -328,6 +328,8 @@ editor.sprite.pivotDragSpeed
 editor.sprite.ppuDragSpeed
 editor.sprite.ppuMax
 editor.sprite.ppuMin
+editor.text.undoGroupMs
+editor.text.undoMemoryMB
 editor.theme.accent
 editor.theme.accentActive
 editor.theme.accentHovered

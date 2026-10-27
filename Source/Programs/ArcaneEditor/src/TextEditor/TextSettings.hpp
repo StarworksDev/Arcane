@@ -1,0 +1,34 @@
+#pragma once
+
+// editor.text.* -- the text editor's reflected settings (text-editor spec s8;
+// settings rule 2026-10-07). A plain struct: the reflection and ARC_SETTINGS
+// live in TextSettings.cpp. The ArcaneText core never reads the registry; the
+// mappers below turn the published block into the plain option structs the
+// core takes, so Core tests build options directly and TextSettingsTest proves
+// each mapping once.
+//
+// Why here (exe side) and not in the ArcaneText module:
+//   - no static registrar lives in the module (text-editor plan ruling R3-1);
+//   - Editor-audience settings are declared in ArcaneEditor (settings spec s3.2);
+//   - the core stays registry-free.
+
+#include <Arcane/Text/Core/TextBuffer.hpp>
+
+#include <cstdint>
+
+namespace Arcane::Editor
+{
+    struct TextSettings
+    {
+        std::uint32_t undoGroupMs = 300;   // typing within this window joins the previous undo step
+        std::uint32_t undoMemoryMB = 64;   // undo history kept per document; oldest steps drop first
+    };
+
+    [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept
+    {
+        Text::UndoPolicy p;
+        p.groupMs = s.undoGroupMs;
+        p.memoryBytes = std::uint64_t(s.undoMemoryMB) * 1024u * 1024u;
+        return p;
+    }
+}

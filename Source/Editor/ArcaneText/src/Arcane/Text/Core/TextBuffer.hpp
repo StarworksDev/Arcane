@@ -22,6 +22,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -72,6 +73,15 @@ namespace Arcane::Text
         virtual void OnBufferEdited(std::span<const EditShift> edits, std::uint64_t version) = 0;
     };
 
+    // Undo history policy (spec s3.3). The defaults equal editor.text.undoGroupMs /
+    // undoMemoryMB (TextSettingsTest pins it); the editor passes the published
+    // values through Editor::ToUndoPolicy.
+    struct UndoPolicy
+    {
+        std::uint32_t groupMs = 300;                                       // typing within this window is one step; 0 = never merge
+        std::uint64_t memoryBytes = std::uint64_t(64) * 1024 * 1024;      // undo + redo bytes kept per document
+    };
+
     class ARC_TEXT_API TextBuffer
     {
     public:
@@ -108,6 +118,13 @@ namespace Arcane::Text
         [[nodiscard]] std::size_t UndoDepth() const noexcept { return m_undo.size(); }
         [[nodiscard]] std::size_t RedoDepth() const noexcept { return m_redo.size(); }
 
+        using Clock = std::function<std::uint64_t()>;   // monotonic milliseconds
+        void SetUndoPolicy(const UndoPolicy& policy);    // applies the cap at once
+        [[nodiscard]] const UndoPolicy& GetUndoPolicy() const noexcept { return m_policy; }
+        void SetClock(Clock clock);                       // tests inject one; default steady_clock
+        [[nodiscard]] std::uint64_t UndoBytes() const noexcept { return m_undoBytes + m_redoBytes; }
+        [[nodiscard]] std::uint64_t DroppedUndoEntries() const noexcept { return m_dropped; }
+
         // The returned span is invalidated by the next edit.
         std::span<const EditLogEntry> EditsSince(std::uint64_t version) const;
         [[nodiscard]] bool EditLogCovers(std::uint64_t version) const noexcept;   // false: invalidate everything
@@ -133,6 +150,8 @@ namespace Arcane::Text
             TransactionKind kind = TransactionKind::Other;
             std::optional<EolMap> eolBefore, eolAfter;   // whole-map changes (convert, reload)
             bool sealed = false;                          // a boundary followed it: it never merges again
+            std::uint64_t firstEditMs = 0, lastEditMs = 0;
+            std::uint64_t bytes = 0;   // Weigh(): what this entry costs against the cap
         };
 
         EditBatch ApplyOps(std::span<const EditOp> ops, bool deferNotify);
@@ -141,6 +160,10 @@ namespace Arcane::Text
         void ApplyInverse(const EditBatch& batch);
         void ApplyForward(const EditBatch& batch);
         void Commit(UndoEntry&& entry);
+        [[nodiscard]] bool CanMerge(const UndoEntry& entry) const;
+        void EnforceMemoryCap();
+        [[nodiscard]] static std::uint64_t Weigh(const UndoEntry& entry);
+        static std::uint64_t SteadyNowMs();
 
         Rope m_rope;
         EolMap m_eols;
@@ -158,5 +181,10 @@ namespace Arcane::Text
         std::vector<EditLogEntry> m_log;
         std::vector<AnchorSet*> m_anchorSets;
         std::vector<EditObserver*> m_observers;
+        UndoPolicy m_policy;
+        Clock m_clock = &TextBuffer::SteadyNowMs;
+        std::uint64_t m_undoBytes = 0;
+        std::uint64_t m_redoBytes = 0;
+        std::uint64_t m_dropped = 0;
     };
 }

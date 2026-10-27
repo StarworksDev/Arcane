@@ -1581,6 +1581,8 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/EditorUiSettings.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/EditorUiStyleSettings.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/EditorViewportSettings.cpp",
+        -- editor.text.* (text-editor plan TE1-9): TextSettings registers the block; [text-settings] drives the mappers.
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/TextSettings.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/AxisColors.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePresets.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePage.cpp",

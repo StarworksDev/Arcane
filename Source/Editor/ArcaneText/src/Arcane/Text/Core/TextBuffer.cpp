@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <utility>
 
 namespace Arcane::Text
@@ -92,7 +93,13 @@ namespace Arcane::Text
             return false;
         }
         EditBatch batch = ApplyOps(ops, false);
-        if (!batch.records.empty()) m_open->batches.push_back(std::move(batch));
+        if (!batch.records.empty())
+        {
+            const std::uint64_t now = m_clock();
+            if (m_open->batches.empty()) m_open->firstEditMs = now;
+            m_open->lastEditMs = now;
+            m_open->batches.push_back(std::move(batch));
+        }
         return true;
     }
 
@@ -192,12 +199,88 @@ namespace Arcane::Text
         ApplyOps(ops, true);
     }
 
+    std::uint64_t TextBuffer::SteadyNowMs()
+    {
+        return static_cast<std::uint64_t>(
+            std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+
+    void TextBuffer::SetUndoPolicy(const UndoPolicy& policy)
+    {
+        m_policy = policy;
+        EnforceMemoryCap();
+    }
+
+    void TextBuffer::SetClock(Clock clock) { m_clock = clock ? std::move(clock) : Clock(&TextBuffer::SteadyNowMs); }
+
+    std::uint64_t TextBuffer::Weigh(const UndoEntry& entry)
+    {
+        std::uint64_t bytes = sizeof(UndoEntry) + (entry.before.Size() + entry.after.Size()) * sizeof(Selection);
+        for (const EditBatch& b : entry.batches)
+        {
+            bytes += sizeof(EditBatch) + b.eolRemoved.size() * sizeof(EolException);
+            for (const EditRecord& r : b.records) bytes += sizeof(EditRecord) + r.oldText.size() + r.newText.size();
+        }
+        if (entry.eolBefore) bytes += entry.eolBefore->MemoryBytes();
+        if (entry.eolAfter) bytes += entry.eolAfter->MemoryBytes();
+        return bytes;
+    }
+
+    bool TextBuffer::CanMerge(const UndoEntry& entry) const
+    {
+        if (entry.kind == TransactionKind::Other || m_policy.groupMs == 0 || m_undo.empty()) return false;
+        const UndoEntry& top = m_undo.back();
+        if (top.sealed || top.kind != entry.kind || top.eolAfter || entry.eolAfter) return false;
+        if (entry.firstEditMs < top.lastEditMs || entry.firstEditMs - top.lastEditMs > m_policy.groupMs) return false;
+        return top.after == entry.before;   // the cursor did not move between them
+    }
+
     void TextBuffer::Commit(UndoEntry&& entry)
     {
         m_redo.clear();
+        m_redoBytes = 0;
         entry.idAfter = ++m_lastIssuedId;
         m_changeId = entry.idAfter;
-        m_undo.push_back(std::move(entry));
+        const std::uint64_t bytes = Weigh(entry);
+        entry.bytes = bytes;
+        if (CanMerge(entry))
+        {
+            UndoEntry& top = m_undo.back();
+            for (EditBatch& b : entry.batches) top.batches.push_back(std::move(b));
+            top.after = std::move(entry.after);
+            top.idAfter = entry.idAfter;
+            top.lastEditMs = entry.lastEditMs;
+            top.bytes += bytes;
+        }
+        else
+        {
+            m_undo.push_back(std::move(entry));
+        }
+        m_undoBytes += bytes;
+        EnforceMemoryCap();
+    }
+
+    void TextBuffer::EnforceMemoryCap()
+    {
+        // The oldest undo entries go first: the far past is worth least. This
+        // includes the entry just committed when it alone exceeds the cap.
+        while (m_undoBytes + m_redoBytes > m_policy.memoryBytes && !m_undo.empty())
+        {
+            m_undoBytes -= m_undo.front().bytes;
+            m_undo.pop_front();
+            ++m_dropped;
+        }
+        // Redo can still be over the cap when the cap was LOWERED (SetUndoPolicy)
+        // while undo had moved history onto the redo stack. Then the FAR end of
+        // the redo chain goes: m_redo.back() is the next redo and m_redo.front()
+        // the furthest, so dropping from the front keeps every remaining redo
+        // reachable, in order.
+        while (m_undoBytes + m_redoBytes > m_policy.memoryBytes && !m_redo.empty())
+        {
+            m_redoBytes -= m_redo.front().bytes;
+            m_redo.erase(m_redo.begin());
+            ++m_dropped;
+        }
     }
 
     bool TextBuffer::Undo(SelectionSet& sels)
@@ -206,12 +289,17 @@ namespace Arcane::Text
         if (m_notifying || m_depth > 0 || m_undo.empty()) return false;
         UndoEntry entry = std::move(m_undo.back());
         m_undo.pop_back();
+        m_undoBytes -= entry.bytes;
         for (auto it = entry.batches.rbegin(); it != entry.batches.rend(); ++it) ApplyInverse(*it);
         if (entry.eolBefore) m_eols = *entry.eolBefore;
         m_changeId = entry.idBefore;
         sels = entry.before;
         entry.sealed = true;
+        m_redoBytes += entry.bytes;
         m_redo.push_back(std::move(entry));
+        // An undo is a grouping boundary for the entry it UNCOVERS too: type "a",
+        // Backspace, Ctrl+Z, then "b" within the window must not merge "b" into "a".
+        BreakUndoGroup();
         FlushPending();
         return true;
     }
@@ -222,11 +310,14 @@ namespace Arcane::Text
         if (m_notifying || m_depth > 0 || m_redo.empty()) return false;
         UndoEntry entry = std::move(m_redo.back());
         m_redo.pop_back();
+        m_redoBytes -= entry.bytes;
         for (const EditBatch& b : entry.batches) ApplyForward(b);
         if (entry.eolAfter) m_eols = *entry.eolAfter;
         m_changeId = entry.idAfter;
         sels = entry.after;
+        m_undoBytes += entry.bytes;
         m_undo.push_back(std::move(entry));
+        BreakUndoGroup();   // typing after a redo starts a new step
         FlushPending();
         return true;
     }
