@@ -1,0 +1,230 @@
+#include <Arcane/Text/Core/TextBuffer.hpp>
+
+#include <Arcane/Core/Constant.hpp>
+
+#include <algorithm>
+#include <cassert>
+
+namespace Arcane::Text
+{
+    namespace
+    {
+        ARC_CONSTANT("capacity hint: edit-log entries kept for EditsSince; an older consumer sees EditLogCovers() == false and invalidates everything")
+        constexpr std::size_t kEditLogKeep = 4096;
+
+        std::uint32_t CountNewlines(std::string_view s) noexcept
+        {
+            return static_cast<std::uint32_t>(std::count(s.begin(), s.end(), '\n'));
+        }
+
+        // In range, sorted, disjoint, strictly increasing begins (spec s3.3).
+        bool OpsAreValid(std::span<const EditOp> ops, ByteOffset size) noexcept
+        {
+            for (std::size_t i = 0; i < ops.size(); ++i)
+            {
+                const ByteRange r = ops[i].range;
+                if (r.begin > r.end || r.end > size) return false;
+                if (i > 0 && (r.begin < ops[i - 1].range.end || r.begin <= ops[i - 1].range.begin)) return false;
+            }
+            return true;
+        }
+    }
+
+    TextBuffer::TextBuffer() = default;
+
+    TextBuffer::TextBuffer(Rope text, EolMap eols) : m_rope(std::move(text)), m_eols(std::move(eols)) {}
+
+    const Rope& TextBuffer::Text() const { return m_rope; }
+    RopeSnapshot TextBuffer::Snapshot() const { return { m_rope, m_version }; }
+    std::uint64_t TextBuffer::Version() const { return m_version; }
+    std::uint64_t TextBuffer::ChangeId() const { return m_changeId; }
+    bool TextBuffer::Dirty() const { return m_changeId != m_savedChangeId; }
+
+    void TextBuffer::MarkSaved()
+    {
+        m_savedChangeId = m_changeId;
+        BreakUndoGroup();   // a save is a grouping boundary (spec s3.3)
+    }
+
+    void TextBuffer::BeginTransaction(const SelectionSet& before) { BeginTransaction(before, TransactionKind::Other); }
+
+    void TextBuffer::BeginTransaction(const SelectionSet& before, TransactionKind kind)
+    {
+        if (m_depth++ > 0) return;
+        m_open.emplace();
+        m_open->before = before;
+        m_open->kind = kind;
+        m_open->idBefore = m_changeId;
+    }
+
+    void TextBuffer::EndTransaction(const SelectionSet& after)
+    {
+        assert(m_depth > 0 && "EndTransaction without BeginTransaction");
+        if (m_depth == 0 || --m_depth > 0) return;
+        UndoEntry entry = std::move(*m_open);
+        m_open.reset();
+        if (entry.batches.empty() && !entry.eolAfter) return;   // empty transactions are dropped
+        entry.after = after;
+        Commit(std::move(entry));
+    }
+
+    void TextBuffer::Edit(std::span<const EditOp> ops)
+    {
+        assert(m_depth > 0 && "TextBuffer::Edit outside a transaction");
+        if (m_depth == 0) return;
+        EditBatch batch = ApplyOps(ops);
+        if (batch.records.empty()) return;
+        m_open->batches.push_back(std::move(batch));
+    }
+
+    TextBuffer::EditBatch TextBuffer::ApplyOps(std::span<const EditOp> ops)
+    {
+        EditBatch batch;
+        const Rope before = m_rope;
+        if (!OpsAreValid(ops, before.Size()))
+        {
+            assert(false && "EditOp ranges must be in range, sorted, disjoint, with strictly increasing begins");
+            return batch;
+        }
+        std::vector<EditShift> shifts;
+        std::vector<std::uint32_t> firstRows;
+        std::int64_t delta = 0;
+        std::int32_t rowDelta = 0;
+        std::uint32_t lastRowBefore = 0;
+        for (const EditOp& op : ops)
+        {
+            if (op.range.Empty() && op.text.empty()) continue;   // a no-op records nothing
+            EditRecord r;
+            r.range = op.range;
+            before.CopyTo(op.range, r.oldText);
+            r.newText = op.text;
+            r.newBegin = static_cast<ByteOffset>(static_cast<std::int64_t>(op.range.begin) + delta);
+            delta += static_cast<std::int64_t>(r.newText.size()) - static_cast<std::int64_t>(op.range.Size());
+            shifts.push_back({ op.range.begin, op.range.end, r.newText.size() });
+            firstRows.push_back(before.OffsetToPoint(op.range.begin).row);
+            lastRowBefore = before.OffsetToPoint(op.range.end).row;
+            rowDelta += static_cast<std::int32_t>(CountNewlines(r.newText)) - static_cast<std::int32_t>(CountNewlines(r.oldText));
+            batch.records.push_back(std::move(r));
+        }
+        if (batch.records.empty()) return batch;
+
+        // Back to front: an op never moves the offsets or rows of the ops before it.
+        for (std::size_t i = batch.records.size(); i-- > 0;)
+        {
+            const EditRecord& r = batch.records[i];
+            m_rope = m_rope.Replace(r.range, r.newText);
+            const std::vector<EolException> gone = m_eols.ApplyEdit(firstRows[i], CountNewlines(r.oldText), CountNewlines(r.newText));
+            batch.eolRemoved.insert(batch.eolRemoved.end(), gone.begin(), gone.end());
+        }
+
+        ++m_version;
+        m_log.push_back({ m_version, firstRows.front(), lastRowBefore, rowDelta });
+        if (m_log.size() > 2 * kEditLogKeep)
+            m_log.erase(m_log.begin(), m_log.end() - static_cast<std::ptrdiff_t>(kEditLogKeep));
+        for (AnchorSet* set : m_anchorSets) set->Shift(shifts);
+        for (EditObserver* o : m_observers) o->OnBufferEdited(shifts, m_version);
+        return batch;
+    }
+
+    void TextBuffer::ApplyInverse(const EditBatch& batch)
+    {
+        std::vector<EditOp> ops;
+        ops.reserve(batch.records.size());
+        for (const EditRecord& r : batch.records)
+        {
+            const ByteRange range{ r.newBegin, r.newBegin + r.newText.size() };
+            if (!ops.empty() && ops.back().range.end == range.begin)
+            {
+                // Touching records (two adjacent deletions) invert to one op:
+                // nothing lies between them after the batch.
+                ops.back().range.end = range.end;
+                ops.back().text += r.oldText;
+                continue;
+            }
+            ops.push_back({ range, r.oldText });
+        }
+        ApplyOps(ops);
+        m_eols.Restore(batch.eolRemoved);   // back in pre-batch rows now
+    }
+
+    void TextBuffer::ApplyForward(const EditBatch& batch)
+    {
+        std::vector<EditOp> ops;
+        ops.reserve(batch.records.size());
+        for (const EditRecord& r : batch.records) ops.push_back({ r.range, r.newText });
+        ApplyOps(ops);
+    }
+
+    void TextBuffer::Commit(UndoEntry&& entry)
+    {
+        m_redo.clear();
+        entry.idAfter = ++m_lastIssuedId;
+        m_changeId = entry.idAfter;
+        m_undo.push_back(std::move(entry));
+    }
+
+    bool TextBuffer::Undo(SelectionSet& sels)
+    {
+        if (m_depth > 0 || m_undo.empty()) return false;
+        UndoEntry entry = std::move(m_undo.back());
+        m_undo.pop_back();
+        for (auto it = entry.batches.rbegin(); it != entry.batches.rend(); ++it) ApplyInverse(*it);
+        if (entry.eolBefore) m_eols = *entry.eolBefore;
+        m_changeId = entry.idBefore;
+        sels = entry.before;
+        entry.sealed = true;
+        m_redo.push_back(std::move(entry));
+        return true;
+    }
+
+    bool TextBuffer::Redo(SelectionSet& sels)
+    {
+        if (m_depth > 0 || m_redo.empty()) return false;
+        UndoEntry entry = std::move(m_redo.back());
+        m_redo.pop_back();
+        for (const EditBatch& b : entry.batches) ApplyForward(b);
+        if (entry.eolAfter) m_eols = *entry.eolAfter;
+        m_changeId = entry.idAfter;
+        sels = entry.after;
+        m_undo.push_back(std::move(entry));
+        return true;
+    }
+
+    void TextBuffer::BreakUndoGroup()
+    {
+        if (!m_undo.empty()) m_undo.back().sealed = true;
+    }
+
+    std::span<const EditLogEntry> TextBuffer::EditsSince(std::uint64_t version) const
+    {
+        const auto it = std::upper_bound(m_log.begin(), m_log.end(), version,
+                                         [](std::uint64_t v, const EditLogEntry& e) { return v < e.version; });
+        return { it, m_log.end() };
+    }
+
+    bool TextBuffer::EditLogCovers(std::uint64_t version) const noexcept
+    {
+        if (version >= m_version) return true;
+        return !m_log.empty() && m_log.front().version <= version + 1;
+    }
+
+    void TextBuffer::RegisterAnchors(AnchorSet& set)
+    {
+        if (std::find(m_anchorSets.begin(), m_anchorSets.end(), &set) == m_anchorSets.end()) m_anchorSets.push_back(&set);
+    }
+
+    void TextBuffer::UnregisterAnchors(AnchorSet& set) noexcept
+    {
+        std::erase(m_anchorSets, &set);
+    }
+
+    void TextBuffer::AddObserver(EditObserver& observer)
+    {
+        if (std::find(m_observers.begin(), m_observers.end(), &observer) == m_observers.end()) m_observers.push_back(&observer);
+    }
+
+    void TextBuffer::RemoveObserver(EditObserver& observer) noexcept
+    {
+        std::erase(m_observers, &observer);
+    }
+}
