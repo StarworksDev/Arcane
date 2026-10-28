@@ -84,6 +84,12 @@ namespace Arcane::Editor
         return hook;
     }
 
+    TextInputHook::~TextInputHook()
+    {
+        SetImeAllowed(true);   // a context this hook took away goes back first (no-op when allowed)
+        Uninstall();           // then leave the chain: nothing calls Thunk with a dead `this`
+    }
+
     void TextInputHook::Install()
     {
         if (m_installed)
@@ -160,7 +166,13 @@ namespace Arcane::Editor
         if (!m_imeAllowed)
             TakeImeFrom(hwnd ? hwnd : FocusedWindow());   // undo SDL's re-association every frame (finding 2.2)
     }
+
+    bool TextInputHook::OwnsStream() const noexcept
+    {
+        return m_installed && m_commandMode;   // fix round 1: the MODE decides, not this frame's recordings
+    }
 #else   // !_WIN32 (R3-10): no IMM, no SDL Windows hook -- the flags are kept, nothing else happens
+    bool TextInputHook::OwnsStream() const noexcept { return false; }   // nothing reaches the hook: ImGui stays the source
     void* TextInputHook::FocusedWindow() const { return nullptr; }
     void TextInputHook::TakeImeFrom(void*) {}
     void TextInputHook::SetImeAllowed(bool allowed) { m_imeAllowed = allowed; }

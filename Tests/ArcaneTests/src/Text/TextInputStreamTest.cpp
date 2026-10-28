@@ -110,6 +110,19 @@ namespace
     private:
         BYTE m_saved[256] = {};
     };
+
+    // Runs `f` on scope exit, a failed REQUIRE included (fix round 1).
+    template <class F>
+    class ScopeExit
+    {
+    public:
+        explicit ScopeExit(F f) : m_f(std::move(f)) {}
+        ~ScopeExit() { m_f(); }
+        ScopeExit(const ScopeExit&) = delete;
+        ScopeExit& operator=(const ScopeExit&) = delete;
+    private:
+        F m_f;
+    };
 #endif   // _WIN32
 
     std::string TextOf(const TextInputFrame& f)
@@ -147,11 +160,11 @@ namespace
             ImGui::SetCurrentContext(prev);
         }
         // One frame: NewFrame, read the stream, Render.
-        RawTextInput Read(std::vector<TextInputEvent> commandModeEvents = {})
+        RawTextInput Read(std::vector<TextInputEvent> commandModeEvents = {}, bool hookOwnsStream = false)
         {
             ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
             ImGui::NewFrame();
-            RawTextInput r = ReadImGuiTextInput(false, std::move(commandModeEvents));
+            RawTextInput r = ReadImGuiTextInput(false, std::move(commandModeEvents), hookOwnsStream);
             ImGui::Render();
             return r;
         }
@@ -436,6 +449,37 @@ TEST_CASE("text input: command-mode events replace ImGui's copy of the same keys
     CHECK(h.Read().events.empty());                            // ImGui's 'j' was read past, not deferred
 }
 
+TEST_CASE("text input: while the hook owns the stream ImGui's repeats never leak in, also on frames the hook recorded nothing (fix round 1)", "[text-input]")
+{
+    ImGuiHarness h;
+    ImGuiIO& io = ImGui::GetIO();
+    h.Read();
+    io.AddKeyEvent(ImGuiKey_Backspace, true);                  // a held named key...
+    io.AddKeyEvent(ImGuiMod_Ctrl, true);
+    io.AddKeyEvent(ImGuiKey_D, true);                          // ...and a held chord (vim's Ctrl-D)
+    std::size_t leaked = 0;
+    int imguiRepeatFrames = 0;
+    for (int frame = 0; frame < 60; ++frame)                   // one second held in command mode; the hook recorded nothing
+    {
+        leaked += h.Read({}, true).events.size();
+        if (ImGui::GetKeyPressedAmount(ImGuiKey_Backspace, io.KeyRepeatDelay, io.KeyRepeatRate) > 0)
+            ++imguiRepeatFrames;
+    }
+    CHECK(imguiRepeatFrames > 5);                              // ImGui DID report the key as repeating on those frames...
+    CHECK(leaked == 0u);                                       // ...and none of it (press, repeats, chord) reached the stream
+
+    std::size_t outside = 0;                                   // control: the same held keys outside command mode repeat
+    for (int frame = 0; frame < 30; ++frame)
+        outside += h.Read().events.size();
+    CHECK(outside > 5u);
+
+    io.AddKeyEvent(ImGuiKey_D, false);
+    io.AddKeyEvent(ImGuiMod_Ctrl, false);
+    io.AddKeyEvent(ImGuiKey_Backspace, false);
+    h.Read();
+    CHECK(h.Read().events.empty());
+}
+
 #if defined(_WIN32)   // R3-10: every `text input hook:` case below drives Win32 messages, layouts or IMM
 TEST_CASE("text input hook: in command mode the hook records keys and characters in message order; WM_DEADCHAR becomes the bare symbol", "[text-input]")
 {
@@ -541,13 +585,22 @@ TEST_CASE("text input hook (F5): with the IME disallowed PollFrame takes the con
     const ScopedLayout ja(L"00000411", 0x0411);
     std::optional<ScopedActiveLayout> japanese;
     if (ja.Ok()) japanese.emplace(ja.Id()); else WARN("no Japanese layout on this system: a test input context stands in");
+    TextInputHook hook;                                        // declared before the guard: the guard runs first
     const HIMC himc = ::ImmCreateContext();
     REQUIRE(himc != nullptr);
+    // Fix round 1: every exit path (a failed REQUIRE included) gives the IME back,
+    // leaves the chain and frees the test context.
+    const ScopeExit cleanup([&]
+    {
+        hook.SetImeAllowed(true);
+        hook.Uninstall();
+        ::ImmAssociateContext(window.Get(), nullptr);
+        ::ImmDestroyContext(himc);
+    });
     ::ImmAssociateContext(window.Get(), himc);
     ::ImmSetOpenStatus(himc, TRUE);                            // the IME is ON, as a Japanese user leaves it
     REQUIRE(HasInputContext(window.Get()));
 
-    TextInputHook hook;
     hook.Install();
     hook.SetCommandMode(true);                                 // vim Normal mode (TE5a-22)...
     hook.SetImeAllowed(false);                                 // ...the IME off BEFORE the next key
@@ -570,9 +623,33 @@ TEST_CASE("text input hook (F5): with the IME disallowed PollFrame takes the con
 
     hook.SetImeAllowed(true);                                  // Insert mode: the window's default context is back
     CHECK(HasInputContext(window.Get()) == hadDefault);
-    hook.Uninstall();
-    ::ImmAssociateContext(window.Get(), nullptr);
-    ::ImmDestroyContext(himc);
+}   // `cleanup` uninstalls, disassociates and destroys the test context
+
+TEST_CASE("text input hook: OwnsStream is command mode on an installed hook; the destructor gives the IME back and leaves the chain (fix round 1)", "[text-input]")
+{
+    MSG m{};
+    m.message = WM_DEADCHAR;
+    m.wParam = L'`';
+    const ProbeWindow window;
+    REQUIRE(window.Get() != nullptr);
+    const bool hadDefault = HasInputContext(window.Get());
+    {
+        TextInputHook hook;
+        CHECK_FALSE(hook.OwnsStream());
+        hook.SetCommandMode(true);
+        CHECK_FALSE(hook.OwnsStream());                        // not installed: no message reaches it
+        hook.Install();
+        CHECK(hook.OwnsStream());
+        CHECK_FALSE(Arcane::RunWindowsMessageHooks(&m));       // chained, swallowing the dead key
+        hook.SetCommandMode(false);
+        CHECK_FALSE(hook.OwnsStream());
+        hook.SetCommandMode(true);
+        hook.SetImeAllowed(false);
+        hook.PollFrame(window.Get());
+        CHECK_FALSE(HasInputContext(window.Get()));
+    }                                                          // destroyed installed, in command mode, IME taken
+    CHECK(HasInputContext(window.Get()) == hadDefault);        // the destructor gave the context back...
+    CHECK(Arcane::RunWindowsMessageHooks(&m));                 // ...and left the chain: nothing swallows, no dangling hook
 }
 
 TEST_CASE("text input hook: PollFrame picks up a layout switch; a SENT WM_INPUTLANGCHANGE never reaches the chain (finding 2.1)", "[text-input]")

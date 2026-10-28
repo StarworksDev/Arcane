@@ -34,12 +34,24 @@ namespace Arcane::Editor
     public:
         static TextInputHook& Get();   // the editor's instance (EditorApp installs it at boot)
 
+        TextInputHook() = default;
+        // Fix round 1: gives a taken IME context back and leaves the message-hook
+        // chain, so no hook (a test's, or one torn down early) outlives its object.
+        ~TextInputHook();
+        TextInputHook(const TextInputHook&) = delete;
+        TextInputHook& operator=(const TextInputHook&) = delete;
+
         void Install();                // registers the chained hook + queries the active layout; idempotent
-        void Uninstall();
+        void Uninstall();              // idempotent (EditorApp::Shutdown, the destructor)
         [[nodiscard]] bool Installed() const noexcept { return m_installed; }
 
         void SetCommandMode(bool on) noexcept { m_commandMode = on; }
         [[nodiscard]] bool CommandMode() const noexcept { return m_commandMode; }
+        // Fix round 1: true when the hook's events ARE the keyboard stream --
+        // command mode on a Win32 hook that is installed (off Windows nothing
+        // reaches the hook, so always false). The view passes it to
+        // ReadImGuiTextInput every frame, whether or not the hook recorded anything.
+        [[nodiscard]] bool OwnsStream() const noexcept;
         // On a state change: false takes the focused window's IME context away at
         // once (PollFrame keeps it away); true gives the default context back.
         void SetImeAllowed(bool allowed);

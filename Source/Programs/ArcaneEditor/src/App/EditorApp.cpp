@@ -3690,6 +3690,10 @@ namespace Arcane::Editor
         // Same reasoning, the per-refusal observer (F2b Task 12):
         // OnArtifactRefused's `user` is also `this`.
         Arcane::SetArtifactRefusalObserver(nullptr, nullptr);
+        // Text editor (spec s5.5): leave SDL's message-hook chain before the
+        // window goes; the IME context it may have taken is given back.
+        Arcane::Editor::TextInputHook::Get().SetImeAllowed(true);
+        Arcane::Editor::TextInputHook::Get().Uninstall();
         RetargetUndoCache(nullptr);   // project close: wipe Saved/UndoCache
 
         // Reclaim the module-rebuild worker before member teardown: it only

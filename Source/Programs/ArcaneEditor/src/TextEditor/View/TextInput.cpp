@@ -200,7 +200,7 @@ namespace Arcane::Editor
         return f;
     }
 
-    RawTextInput ReadImGuiTextInput(bool layoutHasAltGr, std::vector<TextInputEvent> commandModeEvents)
+    RawTextInput ReadImGuiTextInput(bool layoutHasAltGr, std::vector<TextInputEvent> commandModeEvents, bool hookOwnsStream)
     {
         RawTextInput raw;
         raw.layoutHasAltGr = layoutHasAltGr;
@@ -228,7 +228,11 @@ namespace Arcane::Editor
             cursor.rightAlt = StateBefore(g, unread, ImGuiKey_RightAlt);
         }
 
-        const bool commandFrame = !commandModeEvents.empty();
+        // Fix round 1: ownership is the hook's MODE, not whether it recorded
+        // anything this frame. While a key is held (the OS repeat delay, and
+        // most repeat frames) the hook may record nothing, and ImGui's own
+        // typematic repeats must not leak into vim's stream then.
+        const bool commandFrame = hookOwnsStream || !commandModeEvents.empty();
         bool rightAltSeen = cursor.rightAlt;
         for (const ImGuiInputEvent* e : unread)
         {
@@ -265,7 +269,7 @@ namespace Arcane::Editor
         }
 
         if (commandFrame)
-            raw.events = std::move(commandModeEvents);   // the hook owns the stream; ImGui's copies are dropped
+            raw.events = std::move(commandModeEvents);   // the hook owns the stream; ImGui's copies and repeats are dropped
         else
             // Typematic repeats: ImGui filters repeated OS downs as duplicates, so a
             // held key repeats only through ImGui's own KeyRepeatDelay/Rate. The press

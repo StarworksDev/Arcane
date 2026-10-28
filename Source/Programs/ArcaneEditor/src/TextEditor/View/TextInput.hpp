@@ -77,8 +77,12 @@ namespace Arcane::Editor
     // frame's InputEventsTrail, then the still-queued (trickled) tail -- each read
     // exactly once (an EventId cursor per ImGui context) -- plus ImGui's typematic
     // repeats of held named keys. DRAINS io.InputQueueCharacters (the widget that
-    // owns the keyboard consumes it, as InputText does). When `commandModeEvents`
-    // is not empty the hook recorded this frame's keystrokes in command mode: they
-    // ARE the stream, and ImGui's copies are read past and dropped. Needs a frame.
-    [[nodiscard]] RawTextInput ReadImGuiTextInput(bool layoutHasAltGr, std::vector<TextInputEvent> commandModeEvents);
+    // owns the keyboard consumes it, as InputText does). When `hookOwnsStream`
+    // (TextInputHook::OwnsStream(): command mode on a Win32 hook that is
+    // installed) -- or when `commandModeEvents` is not empty -- the hook's
+    // events ARE the stream: ImGui's events AND its typematic repeats are read
+    // past and dropped, on EVERY such frame, also one where the hook recorded
+    // nothing (a held key during the OS repeat delay). Needs a frame.
+    [[nodiscard]] RawTextInput ReadImGuiTextInput(bool layoutHasAltGr, std::vector<TextInputEvent> commandModeEvents,
+                                                  bool hookOwnsStream);
 }
