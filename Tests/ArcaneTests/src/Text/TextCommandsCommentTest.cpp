@@ -34,7 +34,21 @@ TEST_CASE("ToggleLineComment: comment at the smallest indentation, uncomment whe
 TEST_CASE("ToggleBlockComment: wrap, unwrap (with inner spaces), empty selection", "[text-commands]")
 {
     const EditContext c = Tokens("//", "/*", "*/");
-    CheckCases({ { "a^bc|d", "a^/*bc*/|d" }, { "a^/* bc */|d", "a^bc|d" }, { "a|b", "a/*|*/b" }, { "a|bc~d", "a|/*bc*/~d" } },
+    CheckCases({ { "a^bc|d", "a^/* bc */|d" }, { "a^/* bc */|d", "a^bc|d" }, { "a|b", "a/*|*/b" }, { "a|bc~d", "a|/* bc */~d" } },
                [](TextCommands& cmd) { cmd.ToggleBlockComment(); }, c);
     CheckCases({ { "x|", "// x|" } }, [](TextCommands& cmd) { cmd.ToggleBlockComment(); }, Tokens("//", "", ""));
+}
+
+TEST_CASE("ToggleBlockComment: wrap then unwrap restores the text", "[text-commands]")
+{
+    const EditContext c = Tokens("//", "/*", "*/");
+    for (const char* body : { " x ", "a = 1; " })
+    {
+        const std::string before = std::string("^") + body + "|";
+        Doc d(before, c);
+        REQUIRE(d.Cmd().ToggleBlockComment());
+        CHECK(d.Show() == std::string("^/* ") + body + " */|");
+        REQUIRE(d.Cmd().ToggleBlockComment());
+        CHECK(d.Show() == before);
+    }
 }

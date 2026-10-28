@@ -227,7 +227,7 @@ namespace Arcane::Text
         return out;
     }
 
-    void TextCommands::EditEach(TransactionKind kind, const PerSelectionEdit& f)
+    bool TextCommands::EditEach(TransactionKind kind, const PerSelectionEdit& f)
     {
         const std::vector<Selection> sels(m_sels.All().begin(), m_sels.All().end());
         std::vector<std::optional<SelectionEdit>> edits;
@@ -241,12 +241,13 @@ namespace Arcane::Text
             if (e) ops.push_back(e->op);
             edits.push_back(std::move(e));
         }
+        if (ops.empty()) return false;
         const std::vector<EditShift> shifts = ShiftsOf(ops);
         m_buffer.BeginTransaction(m_sels, kind);
         if (!m_buffer.Edit(ops))   // refused: nothing changed, keep the old selections
         {
             m_buffer.EndTransaction(m_sels);
-            return;
+            return false;
         }
         const EditShiftMap map(shifts);
         std::vector<Selection> out;
@@ -267,18 +268,19 @@ namespace Arcane::Text
         }
         m_sels.Replace(std::move(out));
         m_buffer.EndTransaction(m_sels);
+        return true;
     }
 
-    void TextCommands::EditAndMap(TransactionKind kind, std::vector<EditOp> ops, Bias cursorBias, Bias startBias, Bias endBias)
+    bool TextCommands::EditAndMap(TransactionKind kind, std::vector<EditOp> ops, Bias cursorBias, Bias startBias, Bias endBias)
     {
-        if (ops.empty()) return;
+        if (ops.empty()) return false;
         const std::vector<Selection> sels(m_sels.All().begin(), m_sels.All().end());
         const std::vector<EditShift> shifts = ShiftsOf(ops);
         m_buffer.BeginTransaction(m_sels, kind);
         if (!m_buffer.Edit(ops))   // refused: nothing changed, keep the old selections
         {
             m_buffer.EndTransaction(m_sels);
-            return;
+            return false;
         }
         const EditShiftMap map(shifts);
         std::vector<Selection> out;
@@ -286,6 +288,7 @@ namespace Arcane::Text
         for (const Selection& s : sels) out.push_back(MapSelection(map, s, cursorBias, startBias, endBias));
         m_sels.Replace(std::move(out));
         m_buffer.EndTransaction(m_sels);
+        return true;
     }
 
     void TextCommands::SetSelections(std::vector<Selection> next, std::size_t primaryIndex)
@@ -1014,7 +1017,7 @@ namespace Arcane::Text
         });
     }
 
-    void TextCommands::DuplicateLines()
+    bool TextCommands::DuplicateLines()
     {
         const Rope& t = m_buffer.Text();
         // Two kinds of insertion: a cursor row's copy goes at the row START (above
@@ -1064,10 +1067,10 @@ namespace Arcane::Text
         // original text: its start moves past any copy inserted AT it (a row copy of
         // its own row, or the copy of a selection ending there): Right; its end stays
         // before its own copy: Left.
-        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Right, Bias::Left);
+        return EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Right, Bias::Left);
     }
 
-    void TextCommands::DeleteLines()
+    bool TextCommands::DeleteLines()
     {
         const Rope& t = m_buffer.Text();
         const std::uint32_t lastRow = t.LineCount() - 1;
@@ -1086,7 +1089,11 @@ namespace Arcane::Text
             else ops.push_back({ { 0, t.Size() }, {} });
         }
         m_buffer.BeginTransaction(m_sels, TransactionKind::Other);
-        m_buffer.Edit(ops);
+        if (!m_buffer.Edit(ops))   // refused: keep the old selections
+        {
+            m_buffer.EndTransaction(m_sels);
+            return false;
+        }
         const Rope& after = m_buffer.Text();
         std::vector<Selection> out;
         std::uint32_t removed = 0;
@@ -1101,6 +1108,7 @@ namespace Arcane::Text
         }
         m_sels.Replace(std::move(out));
         m_buffer.EndTransaction(m_sels);
+        return true;
     }
 
     bool TextCommands::MoveLinesUp() { return MoveLines(-1); }
@@ -1146,13 +1154,17 @@ namespace Arcane::Text
         }
         m_buffer.BreakUndoGroup();
         m_buffer.BeginTransaction(m_sels, TransactionKind::Other);
-        m_buffer.Edit(ops);
+        if (!m_buffer.Edit(ops))   // refused: keep the old selections
+        {
+            m_buffer.EndTransaction(m_sels);
+            return false;
+        }
         m_sels.Replace(std::move(out));
         m_buffer.EndTransaction(m_sels);
         return true;
     }
 
-    void TextCommands::JoinLines()
+    bool TextCommands::JoinLines()
     {
         const Rope& t = m_buffer.Text();
         const std::uint32_t lastRow = t.LineCount() - 1;
@@ -1166,11 +1178,16 @@ namespace Arcane::Text
                 const std::size_t indent = LeadingWhitespace(next);
                 const ByteOffset begin = t.LineEnd(r);
                 if (!ops.empty() && begin <= ops.back().range.begin) continue;
-                ops.push_back({ { begin, t.LineStart(r + 1) + indent }, indent == next.size() ? std::string() : std::string(" ") });
+                // Neovim J (nojoinspaces): the next indentation goes; one space is added unless the
+                // row already ends in a space or tab, or the next row is empty.
+                const std::string cur = LineText(t, r);
+                const bool endsInBlank = !cur.empty() && (cur.back() == ' ' || cur.back() == '\t');
+                const bool addSpace = indent != next.size() && !endsInBlank;
+                ops.push_back({ { begin, t.LineStart(r + 1) + indent }, addSpace ? std::string(" ") : std::string() });
             }
         }
         // A cursor at the join stays before the space; a selection grows over the joined rows.
-        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
+        return EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
     }
 
     bool TextCommands::ToggleLineComment()
@@ -1215,8 +1232,7 @@ namespace Arcane::Text
                 ops.push_back({ { start + minIndent, start + minIndent }, token + " " });
             }
         }
-        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Left, Bias::Right);
-        return true;
+        return EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Left, Bias::Right);
     }
 
     bool TextCommands::ToggleBlockComment()
@@ -1225,7 +1241,7 @@ namespace Arcane::Text
         const std::string& close = m_ctx.comment.blockEnd;
         if (open.empty() || close.empty()) return !m_ctx.comment.line.empty() && ToggleLineComment();
         const Rope& t = m_buffer.Text();
-        EditEach(TransactionKind::Other, [&](const Selection& s) -> std::optional<SelectionEdit> {
+        return EditEach(TransactionKind::Other, [&](const Selection& s) -> std::optional<SelectionEdit> {
             if (s.Empty())
             {
                 return SelectionEdit{ { s.Range(), open + close }, open.size(), open.size() };
@@ -1245,11 +1261,10 @@ namespace Arcane::Text
             }
             else
             {
-                text = open + inner + close;
+                text = open + " " + inner + " " + close;   // padded: the unwrap above is its exact inverse
             }
             const ByteOffset n = text.size();
             return SelectionEdit{ { s.Range(), text }, s.Reversed() ? n : 0, s.Reversed() ? 0 : n };
         });
-        return true;
     }
 }

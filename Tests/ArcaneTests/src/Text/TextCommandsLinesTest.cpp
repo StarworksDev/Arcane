@@ -57,3 +57,30 @@ TEST_CASE("JoinLines: the break and the next indentation become one space", "[te
                  { "a|\nb\nc|\nd", "a| b\nc| d" } },
                [](TextCommands& c) { c.JoinLines(); });
 }
+
+#ifdef NDEBUG
+TEST_CASE("MoveLines: a refused Edit returns false and keeps the selections", "[text-commands]")
+{
+    // The outer edit runs the observer, which re-enters the commands: its Edit is refused in Release.
+    struct Reenter final : EditObserver
+    {
+        Doc* doc = nullptr;
+        bool moved = true;
+        bool kept = false;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            const std::string before = doc->Show();
+            moved = doc->Cmd().MoveLinesDown();
+            kept = doc->Show() == before;
+        }
+    };
+    Doc d("a|b\ncd\nef");
+    Reenter r;
+    r.doc = &d;
+    d.Buffer().AddObserver(r);
+    d.Cmd().InsertText("x");
+    d.Buffer().RemoveObserver(r);
+    CHECK_FALSE(r.moved);
+    CHECK(r.kept);
+}
+#endif

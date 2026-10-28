@@ -113,9 +113,10 @@ namespace Arcane::Text
         void SetContext(EditContext context);
 
         // ---- the engine (spec s2.1; vim operators reuse it, s6.2) ----
-        void EditEach(TransactionKind kind, const PerSelectionEdit& f);
+        // true when the Edit applied; false on refusal or when there was nothing to edit.
+        bool EditEach(TransactionKind kind, const PerSelectionEdit& f);
         // Op text must be LF-only; the caller normalizes (TextBuffer asserts in Debug).
-        void EditAndMap(TransactionKind kind, std::vector<EditOp> ops, Bias cursorBias, Bias startBias, Bias endBias);
+        bool EditAndMap(TransactionKind kind, std::vector<EditOp> ops, Bias cursorBias, Bias startBias, Bias endBias);
 
         // ---- caller-computed selections (CANON A3) ----
         // No text change. id 0 -> AllocateId(); next[primaryIndex] (clamped to the
@@ -171,11 +172,11 @@ namespace Arcane::Text
 
         // ---- line operations (spec s7) ----
         void SelectLine();       // Ctrl+L
-        void DuplicateLines();   // Ctrl+Shift+D
-        void DeleteLines();      // Ctrl+Shift+K
+        bool DuplicateLines();   // Ctrl+Shift+D
+        bool DeleteLines();      // Ctrl+Shift+K
         bool MoveLinesUp();      // Alt+Up
         bool MoveLinesDown();    // Alt+Down
-        void JoinLines();        // Ctrl+J
+        bool JoinLines();        // Ctrl+J
 
         // ---- comments (spec s7; vim gc reuses ToggleLineComment, s6.3) ----
         bool ToggleLineComment();    // Ctrl+/
