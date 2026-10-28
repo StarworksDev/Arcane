@@ -14,6 +14,7 @@
 
 #include <Arcane/Text/Core/FileCodec.hpp>
 #include <Arcane/Text/Core/TextBuffer.hpp>
+#include <Arcane/Text/Core/TextCommands.hpp>
 
 #include <Arcane/Reflection.hpp>
 
@@ -35,6 +36,9 @@ namespace Arcane::Editor
         std::uint32_t undoGroupMs = 300;   // typing within this window joins the previous undo step
         std::uint32_t undoMemoryMB = 64;   // undo history kept per document; oldest steps drop first
         TextLineEnding defaultLineEnding = TextLineEnding::LF;   // per project: a project may standardise on CRLF
+        std::uint32_t tabSize = 4;    // per project: a tab's width and the indent unit's (spec s6.4: editor-wide, vim too)
+        bool insertSpaces = true;     // per project: indent with spaces (true) or tab characters
+        bool autoIndent = true;       // Enter keeps the current row's indentation
     };
 
     [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept
@@ -52,5 +56,15 @@ namespace Arcane::Editor
         Text::DecodeOptions o;
         o.defaultEol = ToEol(s.defaultLineEnding);
         return o;
+    }
+
+    // The editing options the core reads from the settings. Grammar-derived
+    // fields (word characters, comment tokens) and view-owned pointers (display
+    // map, column model) are left as the caller set them.
+    inline void ApplyEditSettings(const TextSettings& s, Text::EditContext& ctx) noexcept
+    {
+        ctx.tabSize = s.tabSize;
+        ctx.insertSpaces = s.insertSpaces;
+        ctx.autoIndent = s.autoIndent;
     }
 }

@@ -74,3 +74,34 @@ TEST_CASE("text settings: defaultLineEnding is LF, per project, and reaches Deco
     reg.PublishImmediate();
     CHECK(Editor::ToDecodeOptions(Settings<Editor::TextSettings>()).defaultEol == Text::Eol::CRLF);
 }
+
+TEST_CASE("text settings: indentation defaults, scopes, and ApplyEditSettings", "[sweep][text-settings]")
+{
+    const Editor::TextSettings s{};
+    CHECK(s.tabSize == 4u);
+    CHECK(s.insertSpaces);
+    CHECK(s.autoIndent);
+    Test::RequireDefault("editor.text.tabSize", CVarValue::UInt32(4u));
+    Test::RequireDefault("editor.text.insertSpaces", CVarValue::Bool(true));
+    Test::RequireDefault("editor.text.autoIndent", CVarValue::Bool(true));
+    RequireMeta("editor.text.tabSize", SettingScope::PreferencesProject, false);
+    RequireMeta("editor.text.insertSpaces", SettingScope::PreferencesProject, false);
+    RequireMeta("editor.text.autoIndent", SettingScope::PreferencesMachine, false);
+    const Text::EditContext core{};
+    Text::EditContext mapped;
+    Editor::ApplyEditSettings(s, mapped);
+    CHECK(mapped.tabSize == core.tabSize);
+    CHECK(mapped.insertSpaces == core.insertSpaces);
+    CHECK(mapped.autoIndent == core.autoIndent);
+
+    Test::ScopedCodeLayer layer;
+    CVarRegistry& reg = CVarRegistry::Get();
+    REQUIRE(reg.Set(reg.Find("editor.text.tabSize"), CVarValue::UInt32(2u), SetBy::Code) == SetResult::Applied);
+    REQUIRE(reg.Set(reg.Find("editor.text.insertSpaces"), CVarValue::Bool(false), SetBy::Code) == SetResult::Applied);
+    REQUIRE(reg.Set(reg.Find("editor.text.autoIndent"), CVarValue::Bool(false), SetBy::Code) == SetResult::Applied);
+    reg.PublishImmediate();
+    Editor::ApplyEditSettings(Settings<Editor::TextSettings>(), mapped);
+    CHECK(mapped.tabSize == 2u);
+    CHECK_FALSE(mapped.insertSpaces);
+    CHECK_FALSE(mapped.autoIndent);
+}

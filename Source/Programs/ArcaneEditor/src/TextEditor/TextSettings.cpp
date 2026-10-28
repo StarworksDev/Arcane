@@ -27,6 +27,22 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(Keywords, "eol crlf lf newline line endings windows unix")
             ARC_REFLECT_ATTR(Tooltip, "The line ending used by a file that has none yet (a new or one-line file). Files "
                                       "that already have line endings keep them, line by line.")
+        ARC_REFLECT_FIELD(TextSettings, tabSize)
+            ARC_REFLECT_ATTR(DisplayName, "Tab size") ARC_REFLECT_ATTR(Category, "Indentation")
+            ARC_REFLECT_ATTR(Scope, SettingScope::PreferencesProject) ARC_REFLECT_ATTR(Range, 1.0, 16.0)
+            ARC_REFLECT_ATTR(Keywords, "tab width indent columns shiftwidth tabstop")
+            ARC_REFLECT_ATTR(Tooltip, "How many columns a tab character spans, and how wide one indent step is. Vim's "
+                                      "shift commands use it too.")
+        ARC_REFLECT_FIELD(TextSettings, insertSpaces)
+            ARC_REFLECT_ATTR(DisplayName, "Indent with spaces") ARC_REFLECT_ATTR(Category, "Indentation")
+            ARC_REFLECT_ATTR(Scope, SettingScope::PreferencesProject)
+            ARC_REFLECT_ATTR(Keywords, "tabs spaces soft tabs expandtab indent")
+            ARC_REFLECT_ATTR(Tooltip, "Tab and indent insert spaces up to the next tab stop instead of a tab character, "
+                                      "and Backspace in leading spaces removes one indent step.")
+        ARC_REFLECT_FIELD(TextSettings, autoIndent)
+            ARC_REFLECT_ATTR(DisplayName, "Auto indent") ARC_REFLECT_ATTR(Category, "Indentation")
+            ARC_REFLECT_ATTR(Keywords, "enter newline keep indentation autoindent")
+            ARC_REFLECT_ATTR(Tooltip, "Enter starts the new line with the current line's indentation.")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);

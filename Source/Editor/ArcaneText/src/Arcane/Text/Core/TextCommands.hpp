@@ -14,6 +14,7 @@
 #include <Arcane/Modules/ArcaneTextApi.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
@@ -27,6 +28,9 @@ namespace Arcane::Text
     // (Editor::ApplyEditSettings) and, from TE3, from the grammar.
     struct EditContext
     {
+        std::uint32_t tabSize = 4;    // editor.text.tabSize (TextSettingsTest pins the defaults equal)
+        bool insertSpaces = true;     // editor.text.insertSpaces
+        bool autoIndent = true;       // editor.text.autoIndent
     };
 
     class ARC_TEXT_API TextCommands
@@ -76,6 +80,12 @@ namespace Arcane::Text
         void DeleteSelections();
         void Backspace();
         void DeleteForward();
+
+        // ---- indentation (spec s6.4: tab width and spaces/tabs are editor-wide) ----
+        void Newline();    // kind Typing; autoIndent copies the row's indentation up to the cursor
+        void Tab();        // multi-row selections: Indent(); else spaces to the next tab stop (or a tab)
+        void Indent();     // one indent unit at the start of every covered non-blank row
+        void Outdent();    // removes one tab, or up to tabSize leading spaces, per covered row
         [[nodiscard]] std::vector<std::string> CopySelections() const;
         bool Undo();
         bool Redo();

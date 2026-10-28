@@ -328,7 +328,10 @@ editor.sprite.pivotDragSpeed
 editor.sprite.ppuDragSpeed
 editor.sprite.ppuMax
 editor.sprite.ppuMin
+editor.text.autoIndent
 editor.text.defaultLineEnding
+editor.text.insertSpaces
+editor.text.tabSize
 editor.text.undoGroupMs
 editor.text.undoMemoryMB
 editor.theme.accent

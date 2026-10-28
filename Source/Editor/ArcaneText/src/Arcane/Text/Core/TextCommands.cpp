@@ -3,7 +3,11 @@
 #include <Arcane/Text/Core/Graphemes.hpp>
 
 #include <algorithm>
+#include <span>
+#include <string>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Arcane::Text
 {
@@ -31,6 +35,64 @@ namespace Arcane::Text
             shifts.reserve(ops.size());
             for (const EditOp& op : ops) shifts.push_back({ op.range.begin, op.range.end, op.text.size() });
             return shifts;
+        }
+
+        std::string LineText(const Rope& t, std::uint32_t row) { return t.Substr({ t.LineStart(row), t.LineEnd(row) }); }
+
+        std::size_t LeadingWhitespace(std::string_view line) noexcept
+        {
+            const std::size_t n = line.find_first_not_of(" \t");
+            return n == std::string_view::npos ? line.size() : n;
+        }
+
+        bool IsBlankLine(std::string_view line) noexcept { return LeadingWhitespace(line) == line.size(); }
+
+        std::string IndentUnit(const EditContext& c) { return c.insertSpaces ? std::string(std::max(c.tabSize, 1u), ' ') : std::string("\t"); }
+
+        // Display column at the end of `prefix`: tabs to the next stop, one per grapheme.
+        std::uint32_t ColumnInLine(std::string_view prefix, std::uint32_t tabSize) noexcept
+        {
+            const std::uint32_t tab = std::max(tabSize, 1u);
+            std::uint32_t col = 0;
+            for (std::size_t i = 0; i < prefix.size();)
+            {
+                if (prefix[i] == '\t') col = (col / tab + 1) * tab;
+                else ++col;
+                i = NextGraphemeBoundary(prefix, i);
+            }
+            return col;
+        }
+
+        struct RowSpan
+        {
+            std::uint32_t first = 0, last = 0;
+        };
+
+        // A non-empty selection that ends at column 0 of a later row does not cover that row.
+        RowSpan RowsOf(const Rope& t, const Selection& s)
+        {
+            const Point a = t.OffsetToPoint(s.Start());
+            const Point b = t.OffsetToPoint(s.End());
+            std::uint32_t last = b.row;
+            if (!s.Empty() && b.col == 0 && b.row > a.row) --last;
+            return { a.row, last };
+        }
+
+        // Sorted row blocks. Overlapping spans always merge; touching ones too when mergeAdjacent.
+        std::vector<RowSpan> MergedRows(const Rope& t, std::span<const Selection> sels, bool mergeAdjacent)
+        {
+            std::vector<RowSpan> out;
+            for (const Selection& s : sels)
+            {
+                const RowSpan r = RowsOf(t, s);
+                if (!out.empty() && r.first <= out.back().last + (mergeAdjacent ? 1u : 0u))
+                {
+                    out.back().last = std::max(out.back().last, r.last);
+                    continue;
+                }
+                out.push_back(r);
+            }
+            return out;
         }
     }
 
@@ -226,8 +288,87 @@ namespace Arcane::Text
         EditEach(TransactionKind::Deleting, [&](const Selection& s) -> std::optional<SelectionEdit> {
             if (!s.Empty()) return SelectionEdit{ { s.Range(), {} }, 0, 0 };
             if (s.head == 0) return std::nullopt;
-            return SelectionEdit{ { { PrevGraphemeBoundary(t, s.head), s.head }, {} }, 0, 0 };
+            ByteOffset from = PrevGraphemeBoundary(t, s.head);
+            if (m_ctx.insertSpaces && m_ctx.tabSize > 1)
+            {
+                const Point p = t.OffsetToPoint(s.head);
+                if (p.col > 0 && t.Substr({ s.head - p.col, s.head }).find_first_not_of(' ') == std::string::npos)
+                {
+                    const std::uint32_t target = ((p.col - 1) / m_ctx.tabSize) * m_ctx.tabSize;   // the previous tab stop
+                    from = s.head - (p.col - target);
+                }
+            }
+            return SelectionEdit{ { { from, s.head }, {} }, 0, 0 };
         });
+    }
+
+    void TextCommands::Newline()
+    {
+        const Rope& t = m_buffer.Text();
+        EditEach(TransactionKind::Typing, [&](const Selection& s) -> std::optional<SelectionEdit> {
+            std::string text = "\n";
+            if (m_ctx.autoIndent)
+            {
+                const Point p = t.OffsetToPoint(s.Start());
+                const std::string line = LineText(t, p.row);
+                text += line.substr(0, std::min<std::size_t>(LeadingWhitespace(line), p.col));
+            }
+            return SelectionEdit{ { s.Range(), text }, text.size(), text.size() };
+        });
+    }
+
+    void TextCommands::Tab()
+    {
+        const Rope& t = m_buffer.Text();
+        const auto all = m_sels.All();
+        const bool multiRow = std::any_of(all.begin(), all.end(), [&](const Selection& s) {
+            return t.OffsetToPoint(s.Start()).row != t.OffsetToPoint(s.End()).row;
+        });
+        if (multiRow)
+        {
+            Indent();
+            return;
+        }
+        EditEach(TransactionKind::Typing, [&](const Selection& s) -> std::optional<SelectionEdit> {
+            std::string text = "\t";
+            if (m_ctx.insertSpaces)
+            {
+                const Point p = t.OffsetToPoint(s.Start());
+                const std::uint32_t tab = std::max(m_ctx.tabSize, 1u);
+                const std::uint32_t col = ColumnInLine(t.Substr({ s.Start() - p.col, s.Start() }), tab);
+                text.assign(tab - col % tab, ' ');
+            }
+            return SelectionEdit{ { s.Range(), text }, text.size(), text.size() };
+        });
+    }
+
+    void TextCommands::Indent()
+    {
+        const Rope& t = m_buffer.Text();
+        const std::string unit = IndentUnit(m_ctx);
+        std::vector<EditOp> ops;
+        for (const RowSpan& block : MergedRows(t, m_sels.All(), false))
+            for (std::uint32_t row = block.first; row <= block.last; ++row)
+                if (!IsBlankLine(LineText(t, row))) ops.push_back({ { t.LineStart(row), t.LineStart(row) }, unit });
+        // A selection that starts at a row start keeps the new indent inside it.
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Left, Bias::Right);
+    }
+
+    void TextCommands::Outdent()
+    {
+        const Rope& t = m_buffer.Text();
+        std::vector<EditOp> ops;
+        for (const RowSpan& block : MergedRows(t, m_sels.All(), false))
+            for (std::uint32_t row = block.first; row <= block.last; ++row)
+            {
+                const std::string line = LineText(t, row);
+                std::size_t remove = 0;
+                if (!line.empty() && line[0] == '\t') remove = 1;
+                else
+                    while (remove < line.size() && remove < m_ctx.tabSize && line[remove] == ' ') ++remove;
+                if (remove > 0) ops.push_back({ { t.LineStart(row), t.LineStart(row) + remove }, {} });
+            }
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
     }
 
     void TextCommands::DeleteForward()
