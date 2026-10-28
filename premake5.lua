@@ -1647,6 +1647,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextInputHook.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextModel.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextLayout.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextEditorView.cpp",
         -- Inspector polish: InspectorMeta (display-name derivation, attribute
         -- extraction, filter matching) source-compiles into the test exe so the
         -- [editor] units drive it directly. It is the whole surface the user

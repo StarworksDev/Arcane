@@ -231,6 +231,8 @@ namespace Arcane::Editor
         g_fonts.text         = (r.textFace.empty() || r.textFace == r.monoFace)
                              ? g_fonts.mono
                              : AddFaceOrBundled(io, r.textFace, bundled.monoFace, lucide, r.sizePx);
+        if (!g_fonts.text)
+            g_fonts.text = g_fonts.mono;   // a double load failure (the family and the bundled mono) never leaves a null face
         g_fonts.brand        = LoadFontQuiet(io, brand, r.sizePx, ImFontConfig{});
         if (!g_fonts.brand)
             ARC_WARN("Arcane Editor: failed to load brand font '{}'", brand);
