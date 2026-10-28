@@ -81,3 +81,50 @@ TEST_CASE("FindForward/FindAll find matches that straddle rope chunks", "[text-c
     CHECK(TextCommands::FindAll(r, "needle").size() == 50u);
     CHECK(TextCommands::FindAll(Rope::FromUtf8("aaaa"), "aa") == std::vector<ByteOffset>{ 0, 2 });   // non-overlapping
 }
+
+TEST_CASE("AddNextMatch from an empty cursor matches whole words; a user selection matches substrings", "[text-commands]")
+{
+    Doc word("i| if i int i");
+    REQUIRE(word.Cmd().AddNextMatch());
+    CHECK(word.Show() == "^i| if i int i");
+    REQUIRE(word.Cmd().AddNextMatch());
+    CHECK(word.Show() == "^i| if ^i| int i");
+    REQUIRE(word.Cmd().AddNextMatch());
+    CHECK(word.Show() == "^i| if ^i| int ^i|");
+    CHECK_FALSE(word.Cmd().AddNextMatch());
+
+    Doc user("^i| if i int i");
+    REQUIRE(user.Cmd().AddNextMatch());
+    CHECK(user.Show() == "^i| ^i|f i int i");
+
+    // Word mode ends when the selection set is changed by anything else.
+    Doc broken("i| if i int i");
+    REQUIRE(broken.Cmd().AddNextMatch());
+    broken.Sels().SetSingle(0, 1);   // the user re-makes the same selection
+    REQUIRE(broken.Cmd().AddNextMatch());
+    CHECK(broken.Show() == "^i| ^i|f i int i");
+}
+
+TEST_CASE("SelectAllMatches from an empty cursor matches whole words; a user selection matches substrings", "[text-commands]")
+{
+    CheckCases({ { "i| if i int i", "^i| if ^i| int ^i|" }, { "^i| if i int i", "^i| ^i|f ^i| ^i|nt ^i|" } },
+               [](TextCommands& c) { c.SelectAllMatches(); });
+}
+
+TEST_CASE("Matches never land inside a grapheme cluster", "[text-commands]")
+{
+    const std::string acute = S({ 0x301 });
+    Doc d("x e" + acute + " ^e|");
+    CHECK_FALSE(d.Cmd().AddNextMatch());
+    Doc all("x e" + acute + " ^e|");
+    REQUIRE(all.Cmd().SelectAllMatches());
+    CHECK(all.Sels().Size() == 1u);
+}
+
+TEST_CASE("SelectAllMatches keeps the primary's own range even when it overlaps an earlier hit", "[text-commands]")
+{
+    Doc d("a^aa|");
+    REQUIRE(d.Cmd().SelectAllMatches());
+    CHECK(d.Show() == "a^aa|");
+    CHECK(d.Sels().Primary().Range() == ByteRange{ 1, 3 });
+}

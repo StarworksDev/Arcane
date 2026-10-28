@@ -183,6 +183,11 @@ namespace Arcane::Text
 
     private:
         bool AddCursorVertical(int direction);
+        [[nodiscard]] bool IsGraphemeBoundary(ByteOffset at) const;
+        [[nodiscard]] bool IsWholeWord(ByteRange r) const;
+        [[nodiscard]] bool MatchAccepted(ByteRange r, bool wholeWord) const;   // grapheme-aligned, and word-bounded when asked
+        [[nodiscard]] bool WordModeActive(const std::string& needle) const;
+        void RememberWordMode(const std::string& needle);
 
         // target(const Selection&) -> std::pair<ByteOffset, std::optional<std::uint32_t>> (new head, goal).
         template <class F>
@@ -209,5 +214,12 @@ namespace Arcane::Text
         SelectionSet& m_sels;
         EditContext   m_ctx;
         GraphemeColumnModel m_defaultColumns;
+
+        struct WordMode
+        {
+            std::string needle;
+            std::vector<Selection> sels;   // the set AddNextMatch last produced
+        };
+        std::optional<WordMode> m_wordMode;
     };
 }

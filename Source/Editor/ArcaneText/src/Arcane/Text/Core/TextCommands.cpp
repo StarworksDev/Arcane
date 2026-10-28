@@ -792,6 +792,51 @@ namespace Arcane::Text
         return ByteRange{ begin, end };
     }
 
+    bool TextCommands::IsGraphemeBoundary(ByteOffset at) const
+    {
+        const Rope& t = m_buffer.Text();
+        return at == 0 || at >= t.Size() || NextGraphemeBoundary(t, PrevGraphemeBoundary(t, at)) == at;
+    }
+
+    bool TextCommands::IsWholeWord(ByteRange r) const
+    {
+        const Rope& t = m_buffer.Text();
+        const auto wordAt = [&](ByteOffset at) {
+            const Utf8::Unit u = UnitAt(t, at);
+            return ClassifyChar(u.cp, u.valid, m_ctx.wordChars) == CharClass::Word;
+        };
+        if (r.begin > 0 && wordAt(PrevGraphemeBoundary(t, r.begin))) return false;
+        return r.end >= t.Size() || !wordAt(r.end);
+    }
+
+    bool TextCommands::MatchAccepted(ByteRange r, bool wholeWord) const
+    {
+        return IsGraphemeBoundary(r.begin) && IsGraphemeBoundary(r.end) && (!wholeWord || IsWholeWord(r));
+    }
+
+    // Word mode (Sublime): the needle came from an empty cursor expanded to its word, so every later
+    // match must be word-bounded. It lasts while the selection set is exactly what AddNextMatch left
+    // behind (same needle, same ids and ranges); any other selection change drops it implicitly.
+    bool TextCommands::WordModeActive(const std::string& needle) const
+    {
+        if (!m_wordMode || m_wordMode->needle != needle) return false;
+        const auto all = m_sels.All();
+        if (all.size() != m_wordMode->sels.size()) return false;
+        for (std::size_t i = 0; i < all.size(); ++i)
+        {
+            const Selection& a = all[i];
+            const Selection& b = m_wordMode->sels[i];
+            if (a.id != b.id || a.anchor != b.anchor || a.head != b.head) return false;
+        }
+        return true;
+    }
+
+    void TextCommands::RememberWordMode(const std::string& needle)
+    {
+        const auto all = m_sels.All();
+        m_wordMode = WordMode{ needle, std::vector<Selection>(all.begin(), all.end()) };
+    }
+
     bool TextCommands::AddNextMatch()
     {
         const Rope& t = m_buffer.Text();
@@ -810,9 +855,16 @@ namespace Arcane::Text
                     any = true;
                 }
             });
+            m_wordMode.reset();
+            if (any)
+            {
+                const Selection p = m_sels.Primary();
+                if (!p.Empty()) RememberWordMode(t.Substr(p.Range()));
+            }
             return any;
         }
         const std::string needle = t.Substr(primary.Range());
+        const bool wholeWord = WordModeActive(needle);
         const auto overlapsSelection = [&](ByteRange r) {
             const auto all = m_sels.All();
             return std::any_of(all.begin(), all.end(), [&](const Selection& s) { return s.Start() < r.end && r.begin < s.End(); });
@@ -821,7 +873,7 @@ namespace Arcane::Text
             for (std::optional<ByteOffset> hit = FindForward(t, needle, from); hit && *hit < limit; hit = FindForward(t, needle, *hit + 1))
             {
                 const ByteRange r{ *hit, *hit + needle.size() };
-                if (!overlapsSelection(r)) return r;
+                if (MatchAccepted(r, wholeWord) && !overlapsSelection(r)) return r;
             }
             return std::nullopt;
         };
@@ -829,6 +881,7 @@ namespace Arcane::Text
         if (!next) next = tryFrom(0, primary.Start());   // wrap
         if (!next || !ConfirmCursorCount(m_sels.Size() + 1)) return false;
         m_sels.Add(next->begin, next->end);
+        if (wholeWord) RememberWordMode(needle);
         return true;
     }
 
@@ -837,22 +890,48 @@ namespace Arcane::Text
         const Rope& t = m_buffer.Text();
         const Selection primary = m_sels.Primary();
         ByteRange range = primary.Range();
+        bool wholeWord = false;
         if (primary.Empty())
         {
             const std::optional<ByteRange> w = WordRangeAt(primary.head);
             if (!w) return false;
             range = *w;
+            wholeWord = true;   // expanded from an empty cursor: word-bounded matches only
         }
         const std::string needle = t.Substr(range);
-        const std::vector<ByteOffset> hits = FindAll(t, needle);
-        if (hits.empty() || !ConfirmCursorCount(hits.size())) return false;
+        if (!primary.Empty()) wholeWord = WordModeActive(needle);   // continues an AddNextMatch run that began on an empty cursor
+        // Left to right, non-overlapping; a hit overlapping the primary's own range is dropped so the
+        // primary keeps exactly the range it had.
+        std::vector<ByteRange> hits;
+        ByteOffset from = 0;
+        for (std::optional<ByteOffset> hit = FindForward(t, needle, from); hit; hit = FindForward(t, needle, from))
+        {
+            const ByteRange r{ *hit, *hit + needle.size() };
+            const bool overlapsPrimary = r.begin < range.end && range.begin < r.end;
+            if ((r == range || !overlapsPrimary) && MatchAccepted(r, wholeWord))
+            {
+                hits.push_back(r);
+                from = r.end;
+            }
+            else
+            {
+                from = *hit + 1;
+            }
+        }
+        if (std::none_of(hits.begin(), hits.end(), [&](ByteRange r) { return r == range; }))
+        {
+            hits.push_back(range);   // the primary's range always survives
+            std::sort(hits.begin(), hits.end(), [](ByteRange x, ByteRange y) { return x.begin < y.begin; });
+        }
+        if (!ConfirmCursorCount(hits.size())) return false;
         m_buffer.BreakUndoGroup();
         std::vector<Selection> sels;
         sels.reserve(hits.size());
-        for (const ByteOffset h : hits) sels.push_back({ m_sels.AllocateId(), h, h + needle.size(), std::nullopt });
-        for (Selection& s : sels)
-            if (s.Start() == range.begin) s.id = m_sels.AllocateId();   // the old primary's match stays primary
+        for (const ByteRange r : hits)
+            if (!(r == range)) sels.push_back({ m_sels.AllocateId(), r.begin, r.end, std::nullopt });
+        sels.push_back({ m_sels.AllocateId(), range.begin, range.end, std::nullopt });   // allocated last: the primary
         m_sels.Replace(std::move(sels));
+        m_wordMode.reset();
         return true;
     }
 
