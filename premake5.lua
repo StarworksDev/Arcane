@@ -1594,6 +1594,9 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Input/EditorActions.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Input/EditorActionTable.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Viewport/ViewportActions.cpp",
+        -- Text editor TE2: the View/Document halves the [text-*] units drive
+        -- headlessly (the Core lives in ArcaneText, which ArcaneTests links).
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSavePlan.cpp",
         -- Inspector polish: InspectorMeta (display-name derivation, attribute
         -- extraction, filter matching) source-compiles into the test exe so the
         -- [editor] units drive it directly. It is the whole surface the user
