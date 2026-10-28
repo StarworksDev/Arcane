@@ -997,4 +997,179 @@ namespace Arcane::Text
         const Selection primary = m_sels.Primary();
         m_sels.Replace({ primary });
     }
+
+    void TextCommands::SelectLine()
+    {
+        const Rope& t = m_buffer.Text();
+        const auto endOf = [&](std::uint32_t row) { return row + 1 < t.LineCount() ? t.LineStart(row + 1) : t.Size(); };
+        m_buffer.BreakUndoGroup();
+        m_sels.MoveWith([&](Selection& s) {
+            const RowSpan r = RowsOf(t, s);
+            const ByteOffset begin = t.LineStart(r.first);
+            ByteOffset end = endOf(r.last);
+            if (!s.Empty() && s.Start() == begin && s.End() == end) end = endOf(r.last + 1);   // already whole rows: one more
+            s.anchor = begin;
+            s.head = end;
+            s.goalColumn.reset();
+        });
+    }
+
+    void TextCommands::DuplicateLines()
+    {
+        const Rope& t = m_buffer.Text();
+        // Two kinds of insertion: a cursor row's copy goes at the row START (above
+        // the original row), a selection's copy right after the selection END. In
+        // selection order they can come out of offset order (a selection, then a
+        // cursor on the same row: "^ab|c|") and can meet at one offset (a selection
+        // ending where a cursor's row starts). So sort them, and merge equal
+        // offsets into one op: the selection copy first (it belongs right after
+        // the selection), then the row copy (right before its row). No insertion
+        // is ever dropped.
+        struct Insert
+        {
+            ByteOffset at;
+            bool rowCopy;
+            std::string text;
+        };
+        std::vector<Insert> inserts;
+        std::optional<std::uint32_t> lastRow;   // cursor rows never decrease in selection order
+        for (const Selection& s : m_sels.All())
+        {
+            if (s.Empty())
+            {
+                const std::uint32_t row = t.OffsetToPoint(s.head).row;
+                if (lastRow == row) continue;   // one copy per row
+                lastRow = row;
+                inserts.push_back({ t.LineStart(row), true, LineText(t, row) + "\n" });
+            }
+            else
+            {
+                inserts.push_back({ s.End(), false, t.Substr(s.Range()) });
+            }
+        }
+        std::stable_sort(inserts.begin(), inserts.end(), [](const Insert& a, const Insert& b) {
+            return a.at != b.at ? a.at < b.at : (!a.rowCopy && b.rowCopy);
+        });
+        std::vector<EditOp> ops;
+        for (Insert& in : inserts)
+        {
+            if (!ops.empty() && ops.back().range.begin == in.at)
+            {
+                ops.back().text += in.text;
+                continue;
+            }
+            ops.push_back({ { in.at, in.at }, std::move(in.text) });
+        }
+        // Cursors ride the original (now lower) row: Right. A selection stays on its
+        // original text: its start moves past any copy inserted AT it (a row copy of
+        // its own row, or the copy of a selection ending there): Right; its end stays
+        // before its own copy: Left.
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Right, Bias::Left);
+    }
+
+    void TextCommands::DeleteLines()
+    {
+        const Rope& t = m_buffer.Text();
+        const std::uint32_t lastRow = t.LineCount() - 1;
+        const auto all = m_sels.All();
+        const std::vector<RowSpan> blocks = MergedRows(t, all, true);
+        const ColumnModel& cm = Columns();
+        std::vector<EditOp> ops;
+        std::vector<std::uint32_t> columns;
+        std::size_t si = 0;
+        for (const RowSpan& b : blocks)
+        {
+            while (si + 1 < all.size() && RowsOf(t, all[si]).first < b.first) ++si;
+            columns.push_back(cm.ColumnOf(t, all[si].head));
+            if (b.last < lastRow) ops.push_back({ { t.LineStart(b.first), t.LineStart(b.last + 1) }, {} });
+            else if (b.first > 0) ops.push_back({ { t.LineEnd(b.first - 1), t.Size() }, {} });   // the last rows take the break before them
+            else ops.push_back({ { 0, t.Size() }, {} });
+        }
+        m_buffer.BeginTransaction(m_sels, TransactionKind::Other);
+        m_buffer.Edit(ops);
+        const Rope& after = m_buffer.Text();
+        std::vector<Selection> out;
+        std::uint32_t removed = 0;
+        for (std::size_t k = 0; k < blocks.size(); ++k)
+        {
+            const RowSpan& b = blocks[k];
+            const bool tail = b.last >= lastRow;
+            const std::uint32_t row = (tail && b.first > 0 ? b.first - 1 : b.first) - removed;
+            removed += b.last - b.first + 1;
+            const ByteOffset at = cm.OffsetAtColumn(after, std::min(row, after.LineCount() - 1), columns[k]);
+            out.push_back({ m_sels.AllocateId(), at, at, std::nullopt });
+        }
+        m_sels.Replace(std::move(out));
+        m_buffer.EndTransaction(m_sels);
+    }
+
+    bool TextCommands::MoveLinesUp() { return MoveLines(-1); }
+    bool TextCommands::MoveLinesDown() { return MoveLines(1); }
+
+    bool TextCommands::MoveLines(int direction)
+    {
+        const Rope& t = m_buffer.Text();
+        const std::uint32_t lastRow = t.LineCount() - 1;
+        const auto all = m_sels.All();
+        const std::vector<RowSpan> blocks = MergedRows(t, all, true);
+        if (direction < 0 ? blocks.front().first == 0 : blocks.back().last == lastRow) return false;   // Sublime: nothing moves
+        std::vector<EditOp> ops;
+        std::vector<std::int64_t> deltas;   // each op keeps its length, so only its own selections move
+        for (const RowSpan& b : blocks)
+        {
+            const std::string block = t.Substr({ t.LineStart(b.first), t.LineEnd(b.last) });
+            if (direction < 0)
+            {
+                const std::string prev = LineText(t, b.first - 1);
+                ops.push_back({ { t.LineStart(b.first - 1), t.LineEnd(b.last) }, block + "\n" + prev });
+                deltas.push_back(-static_cast<std::int64_t>(prev.size() + 1));
+            }
+            else
+            {
+                const std::string next = LineText(t, b.last + 1);
+                ops.push_back({ { t.LineStart(b.first), t.LineEnd(b.last + 1) }, next + "\n" + block });
+                deltas.push_back(static_cast<std::int64_t>(next.size() + 1));
+            }
+        }
+        const ByteOffset size = t.Size();
+        std::vector<Selection> out;
+        std::size_t k = 0;
+        for (Selection s : all)
+        {
+            while (k + 1 < blocks.size() && RowsOf(t, s).first > blocks[k].last) ++k;
+            const auto shift = [&](ByteOffset o) {
+                return std::min<ByteOffset>(static_cast<ByteOffset>(std::max<std::int64_t>(0, static_cast<std::int64_t>(o) + deltas[k])), size);
+            };
+            s.anchor = shift(s.anchor);
+            s.head = shift(s.head);
+            out.push_back(s);
+        }
+        m_buffer.BreakUndoGroup();
+        m_buffer.BeginTransaction(m_sels, TransactionKind::Other);
+        m_buffer.Edit(ops);
+        m_sels.Replace(std::move(out));
+        m_buffer.EndTransaction(m_sels);
+        return true;
+    }
+
+    void TextCommands::JoinLines()
+    {
+        const Rope& t = m_buffer.Text();
+        const std::uint32_t lastRow = t.LineCount() - 1;
+        std::vector<EditOp> ops;
+        for (RowSpan b : MergedRows(t, m_sels.All(), false))
+        {
+            if (b.first == b.last) b.last = std::min(b.first + 1, lastRow);   // a single row joins the next
+            for (std::uint32_t r = b.first; r < b.last; ++r)
+            {
+                const std::string next = LineText(t, r + 1);
+                const std::size_t indent = LeadingWhitespace(next);
+                const ByteOffset begin = t.LineEnd(r);
+                if (!ops.empty() && begin <= ops.back().range.begin) continue;
+                ops.push_back({ { begin, t.LineStart(r + 1) + indent }, indent == next.size() ? std::string() : std::string(" ") });
+            }
+        }
+        // A cursor at the join stays before the space; a selection grows over the joined rows.
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
+    }
 }

@@ -160,6 +160,14 @@ namespace Arcane::Text
         bool AddCursorBelow();           // Ctrl+Alt+Down
         void SingleSelection();          // keep the primary only
 
+        // ---- line operations (spec s7) ----
+        void SelectLine();       // Ctrl+L
+        void DuplicateLines();   // Ctrl+Shift+D
+        void DeleteLines();      // Ctrl+Shift+K
+        bool MoveLinesUp();      // Alt+Up
+        bool MoveLinesDown();    // Alt+Down
+        void JoinLines();        // Ctrl+J
+
         [[nodiscard]] std::optional<ByteRange> WordRangeAt(ByteOffset offset) const;   // the word containing or ending at offset
         [[nodiscard]] bool ConfirmCursorCount(std::size_t requested) const;            // the s3.2 maxCursors gate
         // Plain, case-sensitive search; TE4's TextSearch adds regex, case and whole word.
@@ -183,6 +191,7 @@ namespace Arcane::Text
 
     private:
         bool AddCursorVertical(int direction);
+        bool MoveLines(int direction);
         [[nodiscard]] bool IsGraphemeBoundary(ByteOffset at) const;
         [[nodiscard]] bool IsWholeWord(ByteRange r) const;
         [[nodiscard]] bool MatchAccepted(ByteRange r, bool wholeWord) const;   // grapheme-aligned, and word-bounded when asked
