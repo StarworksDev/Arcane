@@ -124,6 +124,25 @@ namespace Arcane::Text
         void SetClock(Clock clock);                       // tests inject one; default steady_clock
         [[nodiscard]] std::uint64_t UndoBytes() const noexcept { return m_undoBytes + m_redoBytes; }
         [[nodiscard]] std::uint64_t DroppedUndoEntries() const noexcept { return m_dropped; }
+        // Audit: re-weighs every entry on both stacks. Always equals UndoBytes() (tests pin it).
+        [[nodiscard]] std::uint64_t RecomputeUndoBytes() const;
+
+        // spec s3.5: not an undo entry; changeId and savedChangeId unchanged; version bumps.
+        // The caller decides WHEN (clean or read-only documents only, TE2/TE6).
+        // Every function below is refused (assert + early return) inside a
+        // transaction or an observer callback.
+        void AppendExternal(std::string_view tail);                           // every new break takes the dominant style
+        void AppendExternal(std::string_view tail, const EolMap& tailEols);   // tailEols row i = the tail's i-th break
+        // spec s5.3: one undoable transaction (old text -> new text), trimmed to the changed middle.
+        void ReloadExternal(std::string newText, const SelectionSet& before); // dominant style kept, no exceptions
+        void ReloadExternal(std::string newText, EolMap newEols, const SelectionSet& before);
+        [[nodiscard]] bool LastReloadClearedHistory() const noexcept { return m_lastReloadClearedHistory; }
+        // spec s3.5: rewrites every line ending as `style` in one undo step (dirty, no text change).
+        bool ConvertLineEndings(Eol style, const SelectionSet& sels);
+        // CANON A2 / spec s3.5 (amended): drops every undo and redo entry. The text,
+        // EolMap, version, changeId and savedChangeId are untouched (dirty stays
+        // dirty). Reopen with Encoding (TE2-15) calls it after ReloadExternal.
+        void ClearHistory();
 
         // The returned span is invalidated by the next edit.
         std::span<const EditLogEntry> EditsSince(std::uint64_t version) const;
@@ -152,6 +171,10 @@ namespace Arcane::Text
             bool sealed = false;                          // a boundary followed it: it never merges again
             std::uint64_t firstEditMs = 0, lastEditMs = 0;
             std::uint64_t bytes = 0;   // Weigh(): what this entry costs against the cap
+            // Whole-map entries (reload, convert): the line breaks the rope held
+            // before and after this entry. Breaks past these counts were appended
+            // later, outside history (AppendExternal), and keep their own styles.
+            std::uint32_t breaksBefore = 0, breaksAfter = 0;
         };
 
         EditBatch ApplyOps(std::span<const EditOp> ops, bool deferNotify);
@@ -164,6 +187,7 @@ namespace Arcane::Text
         void EnforceMemoryCap();
         [[nodiscard]] static std::uint64_t Weigh(const UndoEntry& entry);
         static std::uint64_t SteadyNowMs();
+        void RestoreWholeMap(const EolMap& recorded, std::uint32_t recordedBreaks);
 
         Rope m_rope;
         EolMap m_eols;
@@ -186,5 +210,6 @@ namespace Arcane::Text
         std::uint64_t m_undoBytes = 0;
         std::uint64_t m_redoBytes = 0;
         std::uint64_t m_dropped = 0;
+        bool m_lastReloadClearedHistory = false;
     };
 }

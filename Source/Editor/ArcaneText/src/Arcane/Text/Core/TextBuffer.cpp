@@ -2,6 +2,7 @@
 
 #include <Arcane/Base/Log.hpp>
 #include <Arcane/Core/Constant.hpp>
+#include <Arcane/Text/Core/Utf8.hpp>
 
 #include <algorithm>
 #include <cassert>
@@ -241,23 +242,35 @@ namespace Arcane::Text
         m_redoBytes = 0;
         entry.idAfter = ++m_lastIssuedId;
         m_changeId = entry.idAfter;
-        const std::uint64_t bytes = Weigh(entry);
-        entry.bytes = bytes;
         if (CanMerge(entry))
         {
+            // Charge only what the merge keeps: the moved batches and the new
+            // after-selections. The discarded entry header and before-selections
+            // are not stored, so re-weigh the top and apply the delta.
             UndoEntry& top = m_undo.back();
+            const std::uint64_t oldBytes = top.bytes;
             for (EditBatch& b : entry.batches) top.batches.push_back(std::move(b));
             top.after = std::move(entry.after);
             top.idAfter = entry.idAfter;
             top.lastEditMs = entry.lastEditMs;
-            top.bytes += bytes;
+            top.bytes = Weigh(top);
+            m_undoBytes = m_undoBytes - oldBytes + top.bytes;
         }
         else
         {
+            entry.bytes = Weigh(entry);
+            m_undoBytes += entry.bytes;
             m_undo.push_back(std::move(entry));
         }
-        m_undoBytes += bytes;
         EnforceMemoryCap();
+    }
+
+    std::uint64_t TextBuffer::RecomputeUndoBytes() const
+    {
+        std::uint64_t total = 0;
+        for (const UndoEntry& e : m_undo) total += Weigh(e);
+        for (const UndoEntry& e : m_redo) total += Weigh(e);
+        return total;
     }
 
     void TextBuffer::EnforceMemoryCap()
@@ -291,7 +304,7 @@ namespace Arcane::Text
         m_undo.pop_back();
         m_undoBytes -= entry.bytes;
         for (auto it = entry.batches.rbegin(); it != entry.batches.rend(); ++it) ApplyInverse(*it);
-        if (entry.eolBefore) m_eols = *entry.eolBefore;
+        if (entry.eolBefore) RestoreWholeMap(*entry.eolBefore, entry.breaksBefore);
         m_changeId = entry.idBefore;
         sels = entry.before;
         entry.sealed = true;
@@ -312,7 +325,7 @@ namespace Arcane::Text
         m_redo.pop_back();
         m_redoBytes -= entry.bytes;
         for (const EditBatch& b : entry.batches) ApplyForward(b);
-        if (entry.eolAfter) m_eols = *entry.eolAfter;
+        if (entry.eolAfter) RestoreWholeMap(*entry.eolAfter, entry.breaksAfter);
         m_changeId = entry.idAfter;
         sels = entry.after;
         m_undoBytes += entry.bytes;
@@ -358,5 +371,139 @@ namespace Arcane::Text
     void TextBuffer::RemoveObserver(EditObserver& observer) noexcept
     {
         std::erase(m_observers, &observer);
+    }
+
+    void TextBuffer::RestoreWholeMap(const EolMap& recorded, std::uint32_t recordedBreaks)
+    {
+        // `recorded` is authoritative for the breaks that existed when the entry
+        // was recorded. Every later break came from AppendExternal (outside
+        // history; appends only add at the end) and keeps the style m_eols holds
+        // for it now -- set explicitly, because the recorded dominant may differ.
+        EolMap restored = recorded;
+        const std::uint32_t breaks = m_rope.LineCount() - 1;
+        for (std::uint32_t row = recordedBreaks; row < breaks; ++row) restored.SetStyle(row, m_eols.StyleOf(row));
+        m_eols = std::move(restored);
+    }
+
+    void TextBuffer::AppendExternal(std::string_view tail) { AppendExternal(tail, EolMap(m_eols.Dominant())); }
+
+    void TextBuffer::AppendExternal(std::string_view tail, const EolMap& tailEols)
+    {
+        assert(!m_notifying && m_depth == 0 && "AppendExternal inside a transaction or an observer callback");
+        if (m_notifying || m_depth > 0 || tail.empty()) return;
+        const ByteOffset size = m_rope.Size();
+        const std::uint32_t lastRow = m_rope.LineCount() - 1;
+        const std::uint32_t breaks = CountNewlines(tail);
+        m_rope = m_rope.Append(tail);
+        m_eols.AppendRows(lastRow, tailEols, breaks);   // the tail's first break ends the old last row
+        const EditShift shift{ size, size, tail.size() };
+        ++m_version;
+        m_log.push_back({ m_version, lastRow, lastRow, static_cast<std::int32_t>(breaks) });
+        if (m_log.size() > 2 * kEditLogKeep)
+            m_log.erase(m_log.begin(), m_log.end() - static_cast<std::ptrdiff_t>(kEditLogKeep));
+        for (AnchorSet* set : m_anchorSets) set->Shift(std::span(&shift, 1));
+        Notify(std::span(&shift, 1), m_version);
+    }
+
+    void TextBuffer::ReloadExternal(std::string newText, const SelectionSet& before)
+    {
+        ReloadExternal(std::move(newText), EolMap(m_eols.Dominant()), before);
+    }
+
+    void TextBuffer::ReloadExternal(std::string newText, EolMap newEols, const SelectionSet& before)
+    {
+        assert(!m_notifying && m_depth == 0 && "ReloadExternal inside a transaction or an observer callback");
+        if (m_notifying || m_depth > 0) return;
+        m_lastReloadClearedHistory = false;
+
+        // Trim to the changed middle: the common prefix and suffix stay put.
+        const std::string old = m_rope.ToString();
+        const std::size_t common = std::min(old.size(), newText.size());
+        std::size_t prefix = 0;
+        while (prefix < common && old[prefix] == newText[prefix]) ++prefix;
+        // Snap the prefix back to a code-point start in BOTH texts (C3 A9 -> C3 AA
+        // shares a lead byte). At most 3 continuation bytes.
+        const auto continuesAt = [](const std::string& s, std::size_t i) {
+            return i < s.size() && Utf8::IsContinuation(static_cast<unsigned char>(s[i]));
+        };
+        for (int k = 0; k < 3 && prefix > 0 && (continuesAt(old, prefix) || continuesAt(newText, prefix)); ++k) --prefix;
+        std::size_t suffix = 0;
+        while (suffix < common - prefix && old[old.size() - 1 - suffix] == newText[newText.size() - 1 - suffix]) ++suffix;
+        // When the suffix starts on a continuation byte, give it back to the middle.
+        for (int k = 0; k < 3 && suffix > 0 && continuesAt(old, old.size() - suffix); ++k) --suffix;
+        const ByteRange changed{ prefix, old.size() - suffix };
+        std::string middle = newText.substr(prefix, newText.size() - suffix - prefix);
+        const bool textChanges = !(changed.Empty() && middle.empty());
+        if (!textChanges && newEols == m_eols) return;
+
+        BreakUndoGroup();
+        UndoEntry entry;
+        entry.before = before;
+        entry.kind = TransactionKind::Other;
+        entry.idBefore = m_changeId;
+        entry.eolBefore = m_eols;
+        entry.breaksBefore = m_rope.LineCount() - 1;
+        entry.firstEditMs = entry.lastEditMs = m_clock();
+        SelectionSet after = before;
+        if (textChanges)
+        {
+            const EditShift shift{ changed.begin, changed.end, middle.size() };
+            const EditOp op{ changed, std::move(middle) };
+            entry.batches.push_back(ApplyOps(std::span(&op, 1), true));
+            after.ApplyEdits(std::span(&shift, 1));
+            after.ClampTo(m_rope.Size());
+        }
+        m_eols = std::move(newEols);
+        entry.eolAfter = m_eols;
+        entry.breaksAfter = m_rope.LineCount() - 1;
+        entry.after = std::move(after);
+        entry.sealed = true;
+
+        if (Weigh(entry) > m_policy.memoryBytes)
+        {
+            // spec s5.3: the whole entry (old and new middle, both maps -- the weight
+            // Commit charges) does not fit: clear the history instead of recording it.
+            m_undo.clear();
+            m_redo.clear();
+            m_undoBytes = m_redoBytes = 0;
+            m_changeId = ++m_lastIssuedId;
+            m_lastReloadClearedHistory = true;
+        }
+        else
+        {
+            Commit(std::move(entry));
+        }
+        FlushPending();   // the EolMap and changeId are final now
+    }
+
+    bool TextBuffer::ConvertLineEndings(Eol style, const SelectionSet& sels)
+    {
+        assert(!m_notifying && m_depth == 0 && "ConvertLineEndings inside a transaction or an observer callback");
+        if (m_notifying || m_depth > 0) return false;
+        EolMap uniform(style);
+        if (m_eols == uniform) return false;
+        BreakUndoGroup();
+        UndoEntry entry;
+        entry.before = sels;
+        entry.after = sels;
+        entry.idBefore = m_changeId;
+        entry.eolBefore = m_eols;
+        entry.eolAfter = uniform;
+        entry.breaksBefore = entry.breaksAfter = m_rope.LineCount() - 1;
+        entry.sealed = true;
+        m_eols = std::move(uniform);
+        Commit(std::move(entry));
+        return true;
+    }
+
+    void TextBuffer::ClearHistory()
+    {
+        assert(!m_notifying && m_depth == 0 && "ClearHistory inside a transaction or an observer callback");
+        if (m_notifying || m_depth > 0) return;
+        // Nothing is left to merge into: CanMerge() refuses an empty undo stack.
+        m_undo.clear();
+        m_redo.clear();
+        m_undoBytes = m_redoBytes = 0;
+        // changeId, savedChangeId, lastIssuedId and version stay.
     }
 }
