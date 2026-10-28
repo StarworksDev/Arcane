@@ -54,33 +54,48 @@ TEST_CASE("MoveLinesUp/Down: blocks swap with their neighbour row and carry thei
 TEST_CASE("JoinLines: the break and the next indentation become one space", "[text-commands]")
 {
     CheckCases({ { "foo|\n   bar", "foo| bar" }, { "a|\n\nb", "a|\nb" }, { "^a\nb\nc|", "^a b c|" }, { "last|", "last|" },
-                 { "a|\nb\nc|\nd", "a| b\nc| d" } },
+                 { "a|\nb\nc|\nd", "a| b\nc| d" },
+                 { "foo|  \n  bar", "foo|  bar" },    // the row ends in spaces: none added
+                 { "foo|\n  bar", "foo| bar" },       // exactly one space
+                 { "foo|\t\nbar", "foo|\tbar" },      // the row ends in a tab: none added
+                 { "foo|\n   \nbar", "foo|\nbar" } }, // a blank next row: none added
                [](TextCommands& c) { c.JoinLines(); });
 }
 
 #ifdef NDEBUG
-TEST_CASE("MoveLines: a refused Edit returns false and keeps the selections", "[text-commands]")
+TEST_CASE("MoveLines, DeleteLines, DuplicateLines: a refused Edit returns false and keeps the selections", "[text-commands]")
 {
     // The outer edit runs the observer, which re-enters the commands: its Edit is refused in Release.
     struct Reenter final : EditObserver
     {
         Doc* doc = nullptr;
-        bool moved = true;
+        std::function<bool(TextCommands&)> command;
+        bool result = true;
         bool kept = false;
         void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
         {
             const std::string before = doc->Show();
-            moved = doc->Cmd().MoveLinesDown();
+            result = command(doc->Cmd());
             kept = doc->Show() == before;
         }
     };
-    Doc d("a|b\ncd\nef");
-    Reenter r;
-    r.doc = &d;
-    d.Buffer().AddObserver(r);
-    d.Cmd().InsertText("x");
-    d.Buffer().RemoveObserver(r);
-    CHECK_FALSE(r.moved);
-    CHECK(r.kept);
+    const std::pair<const char*, std::function<bool(TextCommands&)>> commands[] = {
+        { "MoveLinesDown", [](TextCommands& c) { return c.MoveLinesDown(); } },
+        { "DeleteLines", [](TextCommands& c) { return c.DeleteLines(); } },
+        { "DuplicateLines", [](TextCommands& c) { return c.DuplicateLines(); } },
+    };
+    for (const auto& [name, command] : commands)
+    {
+        INFO(name);
+        Doc d("a|b\ncd\nef");
+        Reenter r;
+        r.doc = &d;
+        r.command = command;
+        d.Buffer().AddObserver(r);
+        d.Cmd().InsertText("x");
+        d.Buffer().RemoveObserver(r);
+        CHECK_FALSE(r.result);
+        CHECK(r.kept);
+    }
 }
 #endif
