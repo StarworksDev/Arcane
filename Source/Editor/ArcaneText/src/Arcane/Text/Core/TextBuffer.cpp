@@ -395,7 +395,7 @@ namespace Arcane::Text
             ARC_WARN("TextBuffer::AppendExternal refused: {}", m_notifying ? "called from an observer callback" : "inside a transaction");
             return;
         }
-        assert(tail.find('') == std::string_view::npos && "AppendExternal tail is LF-only; the caller normalizes");
+        assert(tail.find('\r') == std::string_view::npos && "AppendExternal tail is LF-only; the caller normalizes");
         if (tail.empty()) return;
         const ByteOffset size = m_rope.Size();
         const std::uint32_t lastRow = m_rope.LineCount() - 1;
@@ -424,7 +424,7 @@ namespace Arcane::Text
             ARC_WARN("TextBuffer::ReloadExternal refused: {}", m_notifying ? "called from an observer callback" : "inside a transaction");
             return;
         }
-        assert(newText.find('') == std::string::npos && "ReloadExternal text is LF-only; the caller normalizes");
+        assert(newText.find('\r') == std::string::npos && "ReloadExternal text is LF-only; the caller normalizes");
         m_lastReloadClearedHistory = false;
 
         // Trim to the changed middle: the common prefix and suffix stay put.
