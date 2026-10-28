@@ -19,6 +19,7 @@ namespace Arcane::Editor
         ImFont* roboto       = nullptr;   // alternate face (Roboto), pushable
         ImFont* brand        = nullptr;   // display wordmark (Aldo the Apache); push at a size
         ImFont* mono         = nullptr;   // monospace (editor.ui.monoFontFamily; JetBrains Mono by default); push via MonoFont
+        ImFont* text         = nullptr;   // text documents (editor.text.font): == mono unless a different family was asked for
     };
 
     struct EditorFontFamily
@@ -45,8 +46,13 @@ namespace Arcane::Editor
         std::filesystem::path monoFace;
         float sizePx = 16.0f;
         std::filesystem::path altFace;   // the pushable alternate (EditorFontSet::roboto); empty = the bundled Roboto
+        std::filesystem::path textFace;  // the text documents' face (editor.text.font); empty = the mono face
     };
     [[nodiscard]] EditorFontRequest DefaultEditorFontRequest(const std::filesystem::path& exeDir);   // today's faces at 16 px (alt = Roboto)
+    // `request` with textFace resolved from `textFamily` (fallback "JetBrains
+    // Mono"); cleared when it is the mono face, so no second copy is loaded.
+    [[nodiscard]] EditorFontRequest WithTextFace(EditorFontRequest request, const std::vector<EditorFontFamily>& families,
+                                                 std::string_view textFamily);
 
     // Install on the CURRENT context: the UI face (Fonts[0]), Roboto, the mono
     // face, each with merged lucide icons, then the brand face. Before the first

@@ -30,6 +30,8 @@
 #include "Settings/EditorRestart.hpp"
 #include "Settings/LayoutSettings.hpp"   // editor.layout.default / openPanelsAtStart (S4-18)
 #include "Widgets/EditorFonts.hpp"
+#include "Project/ModuleBuild.hpp"
+#include "TextEditor/TextSettings.hpp"
 #include "Widgets/EditorTheme.hpp"
 #include "Input/EditorActions.hpp"
 #include "TextEditor/View/TextInputHook.hpp"
@@ -477,7 +479,15 @@ namespace Arcane::Editor
         // (the only ImGui context created so far, see StageGpuCore's GpuContext::
         // Create -> ImGuiLayer::Create), before the first frame and before the
         // game ImGui context is created in StageRenderBridge. Zero engine change.
-        Arcane::Editor::InstallEditorFonts();
+        {
+            // editor.text.font (Restart): the boot faces plus the text documents' face.
+            const std::filesystem::path exe = Arcane::Editor::ModuleBuild::ExeDir();
+            const auto families = Arcane::Editor::ListEditorFontFamilies(
+                exe, Arcane::Paths::Get(Arcane::Paths::Location::EditorUserDir) / "Fonts");
+            Arcane::Editor::InstallEditorFonts(Arcane::Editor::WithTextFace(
+                Arcane::Editor::DefaultEditorFontRequest(exe), families,
+                Arcane::Settings<Arcane::Editor::TextSettings>().font));
+        }
         Arcane::Editor::SetActiveKeyLayout(&Arcane::SystemKeyLayout());
         // Text editor (spec s5.5): the dead-key / command-mode hook rides SDL's
         // chained message hook (Window::Create installed SDL's slot already).

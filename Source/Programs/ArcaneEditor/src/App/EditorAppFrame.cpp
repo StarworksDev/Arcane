@@ -41,6 +41,7 @@
 #include "Viewport/ViewportGrid.hpp"   // the 2D reference grid (F4 plan 1 T9, spec s5.1)
 #include "Viewport/ViewportImGuiInput.hpp"
 #include "Input/EditorActions.hpp"
+#include "TextEditor/TextSettings.hpp"   // editor.text.font (TE2-12; hot file: rebase-sensitive)
 #include "TextEditor/View/TextInputHook.hpp"   // text editor TE2-10 (hot file: rebase-sensitive)
 #include "Viewport/ViewportActions.hpp"
 
@@ -973,7 +974,8 @@ namespace Arcane::Editor
             req.monoFace = Arcane::Editor::ResolveEditorFontFamily(families, fonts->monoFontFamily, "JetBrains Mono");
             req.altFace  = Arcane::Editor::ResolveEditorFontFamily(families, fonts->altFontFamily, "Roboto");
             req.sizePx   = fonts->fontSize;
-            Arcane::Editor::ReinstallEditorFonts(req);
+            Arcane::Editor::ReinstallEditorFonts(Arcane::Editor::WithTextFace(
+                req, families, Arcane::Settings<Arcane::Editor::TextSettings>().font));   // a rebuild never drops the text face (hot file: rebase-sensitive)
             style.FontSizeBase = fonts->fontSize;
         }
         m_appearance.UpdateTheme(Arcane::Settings<Arcane::Editor::EditorThemeSettings>(), style);

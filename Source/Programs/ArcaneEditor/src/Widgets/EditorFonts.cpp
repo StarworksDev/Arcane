@@ -188,6 +188,15 @@ namespace Arcane::Editor
         return families.empty() ? std::filesystem::path{} : families.front().file;
     }
 
+    EditorFontRequest WithTextFace(EditorFontRequest request, const std::vector<EditorFontFamily>& families,
+                                   std::string_view textFamily)
+    {
+        request.textFace = ResolveEditorFontFamily(families, textFamily, "JetBrains Mono");
+        if (request.textFace == request.monoFace)
+            request.textFace.clear();
+        return request;
+    }
+
     const EditorFontSet& InstallEditorFonts(const EditorFontRequest& r)
     {
         ImGuiIO& io = ImGui::GetIO();
@@ -216,6 +225,12 @@ namespace Arcane::Editor
         // size so ICON_LC_* work in mono rows; AddFaceWithIcons' GlyphExcludeRanges
         // keeps any PUA glyph of its own out of the icon block, as for Inter.
         g_fonts.mono         = AddFaceOrBundled(io, r.monoFace, bundled.monoFace, lucide, r.sizePx);
+        // The text documents' face (editor.text.font): the mono face itself
+        // unless a different family was requested -- then a fifth face, merged
+        // with lucide like the others, after mono (Fonts[0] stays the UI face).
+        g_fonts.text         = (r.textFace.empty() || r.textFace == r.monoFace)
+                             ? g_fonts.mono
+                             : AddFaceOrBundled(io, r.textFace, bundled.monoFace, lucide, r.sizePx);
         g_fonts.brand        = LoadFontQuiet(io, brand, r.sizePx, ImFontConfig{});
         if (!g_fonts.brand)
             ARC_WARN("Arcane Editor: failed to load brand font '{}'", brand);
@@ -233,7 +248,8 @@ namespace Arcane::Editor
     const EditorFontSet& ReinstallEditorFonts(const EditorFontRequest& request)
     {
         ImGuiIO& io = ImGui::GetIO();
-        for (ImFont* f : { g_fonts.interRegular, g_fonts.roboto, g_fonts.mono, g_fonts.brand })
+        for (ImFont* f : { g_fonts.interRegular, g_fonts.roboto, g_fonts.mono,
+                            g_fonts.text == g_fonts.mono ? nullptr : g_fonts.text, g_fonts.brand })   // text may alias mono: remove once
             if (f)
                 io.Fonts->RemoveFont(f);   // the NRI backend re-uploads the atlas textures (RendererHasTextures)
         return InstallEditorFonts(request);
