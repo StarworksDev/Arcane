@@ -3,6 +3,7 @@
 #include <Arcane/Text/Core/Graphemes.hpp>
 
 #include <algorithm>
+#include <utility>
 
 namespace Arcane::Text
 {

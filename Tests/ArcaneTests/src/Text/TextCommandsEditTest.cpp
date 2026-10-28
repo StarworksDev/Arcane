@@ -65,6 +65,27 @@ TEST_CASE("TextCommands: consecutive typing is one undo step that restores the c
     CHECK(d.Show() == "abc|");
 }
 
+TEST_CASE("TextCommands: Typing then Deleting is a group boundary; consecutive Deleting merges", "[text-commands]")
+{
+    {
+        Doc d("a|");
+        d.Cmd().InsertText("b");
+        d.Cmd().Backspace();
+        CHECK(d.Show() == "a|");
+        REQUIRE(d.Cmd().Undo());
+        CHECK(d.Show() == "ab|");
+    }
+    {
+        Doc d("abc|");
+        d.Cmd().Backspace();
+        d.Cmd().Backspace();
+        CHECK(d.Show() == "a|");
+        CHECK(d.Buffer().UndoDepth() == 1u);
+        REQUIRE(d.Cmd().Undo());
+        CHECK(d.Show() == "abc|");
+    }
+}
+
 TEST_CASE("TextCommands: EditEach keeps a selection in place when its op would overlap an earlier one", "[text-commands]")
 {
     Doc d("|ab|cd");

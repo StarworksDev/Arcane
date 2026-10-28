@@ -53,6 +53,7 @@ namespace Arcane::Text
 
         // ---- the engine (spec s2.1; vim operators reuse it, s6.2) ----
         void EditEach(TransactionKind kind, const PerSelectionEdit& f);
+        // Op text must be LF-only; the caller normalizes (TextBuffer asserts in Debug).
         void EditAndMap(TransactionKind kind, std::vector<EditOp> ops, Bias cursorBias, Bias startBias, Bias endBias);
 
         // ---- caller-computed selections (CANON A3) ----
@@ -65,6 +66,7 @@ namespace Arcane::Text
         // (POST-edit offsets, SetSelections' id rule). Empty ops: only the
         // selections change (no undo entry). Empty after: the current selections
         // map through the edit (Left, Left, Right).
+        // Op text must be LF-only; the caller normalizes (TextBuffer asserts in Debug).
         void ApplyEdits(TransactionKind kind, std::vector<EditOp> ops, std::vector<Selection> after, std::size_t primaryIndex);
 
         // ---- editing ----
