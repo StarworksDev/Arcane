@@ -99,6 +99,11 @@ namespace Arcane::Editor
         const Handle h(::CreateFileW(path.c_str(), GENERIC_READ, kShareAll, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
         if (!h.Valid())
             return std::nullopt;
+        LARGE_INTEGER total{};
+        if (!::GetFileSizeEx(h.h, &total))
+            return std::nullopt;
+        const std::uint64_t fileSize = static_cast<std::uint64_t>(total.QuadPart);
+        length = offset >= fileSize ? 0 : std::min<std::uint64_t>(length, fileSize - offset);   // never allocate past the file
         LARGE_INTEGER at{};
         at.QuadPart = static_cast<LONGLONG>(offset);
         if (!::SetFilePointerEx(h.h, at, nullptr, FILE_BEGIN))
@@ -183,11 +188,20 @@ namespace Arcane::Editor
             std::ifstream in(p, std::ios::binary);
             if (!in)
                 return false;
-            out.assign(static_cast<std::size_t>(length), '\0');
+            in.seekg(0, std::ios::end);
+            const std::streamoff size = in.tellg();
+            if (!in || size < 0)
+                return false;
+            in.seekg(0);
+            const std::uint64_t fileSize = static_cast<std::uint64_t>(size);
+            const std::uint64_t want = offset >= fileSize ? 0 : std::min<std::uint64_t>(length, fileSize - offset);
+            out.assign(static_cast<std::size_t>(want), '\0');
             std::streamsize got = 0;
-            if (in.seekg(static_cast<std::streamoff>(offset)))
+            if (want > 0 && in.seekg(static_cast<std::streamoff>(offset)))
             {
-                in.read(out.data(), static_cast<std::streamsize>(length));
+                in.read(out.data(), static_cast<std::streamsize>(want));
+                if (in.bad())   // a real I/O error; eof/fail alone is a file that shrank mid-read
+                    return false;
                 got = in.gcount();
             }
             out.resize(static_cast<std::size_t>(std::max<std::streamsize>(got, 0)));
@@ -201,10 +215,20 @@ namespace Arcane::Editor
         const std::filesystem::file_status st = std::filesystem::status(path, ec);
         if (ec || !std::filesystem::exists(st))
             return FileStamp{};
-        const std::uint64_t size = std::filesystem::is_regular_file(st) ? std::filesystem::file_size(path, ec) : 0;
-        const auto mtime = std::filesystem::last_write_time(path, ec).time_since_epoch().count();
+        std::uint64_t size = 0;
+        if (std::filesystem::is_regular_file(st))
+        {
+            std::error_code sizeEc;
+            size = std::filesystem::file_size(path, sizeEc);
+            if (sizeEc)
+                return FileStamp{};
+        }
+        std::error_code timeEc;
+        const auto mtime = std::filesystem::last_write_time(path, timeEc).time_since_epoch().count();
+        if (timeEc)
+            return FileStamp{};
         const bool readOnly = (st.permissions() & std::filesystem::perms::owner_write) == std::filesystem::perms::none;
-        return FileStamp{ true, ec ? 0 : size, static_cast<std::int64_t>(mtime), readOnly ? FileAttributes::kReadOnly : 0u };
+        return FileStamp{ true, size, static_cast<std::int64_t>(mtime), readOnly ? FileAttributes::kReadOnly : 0u };
     }
 
     ReadOutcome ReadFileShared(const std::filesystem::path& path, std::uint64_t maxBytes)

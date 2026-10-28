@@ -29,9 +29,14 @@ namespace
         ~PortableScratch()
         {
             std::error_code ec;
-            for (const auto& e : std::filesystem::recursive_directory_iterator(dir, ec))
-                std::filesystem::permissions(e.path(), std::filesystem::perms::owner_write,
-                                             std::filesystem::perm_options::add, ec);
+            std::filesystem::recursive_directory_iterator it(dir, ec);
+            for (; !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+            {
+                std::error_code permEc;
+                std::filesystem::permissions(it->path(), std::filesystem::perms::owner_write,
+                                             std::filesystem::perm_options::add, permEc);
+            }
+            ec.clear();
             std::filesystem::remove_all(dir, ec);
         }
     };
@@ -54,6 +59,8 @@ TEST_CASE("text file io (portable): read, range, limit, stat, missing, canonical
     CHECK(r.stamp.size == 10u);
     CHECK(ReadRangeShared(p, 4, 3) == std::optional<std::string>("456"));
     CHECK(ReadRangeShared(p, 8, 10) == std::optional<std::string>("89"));   // shorter when the file is
+    CHECK(ReadRangeShared(p, 4, ~std::uint64_t{ 0 }) == std::optional<std::string>("456789"));   // a huge length never allocates
+    CHECK(ReadRangeShared(p, 99, 5) == std::optional<std::string>(""));
     const ReadOutcome big = ReadFileShared(p, 4);
     CHECK_FALSE(big.ok);
     CHECK(big.tooLarge);

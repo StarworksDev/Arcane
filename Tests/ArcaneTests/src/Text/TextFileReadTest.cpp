@@ -22,6 +22,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 using namespace Arcane::Editor;
 
@@ -43,6 +44,24 @@ namespace
         }
     };
 
+    // Closes the handle on every exit path, so a failing REQUIRE cannot leak it.
+    struct HandleGuard
+    {
+        HANDLE h;
+        explicit HandleGuard(HANDLE v) : h(v) {}
+        ~HandleGuard() { if (h != INVALID_HANDLE_VALUE) ::CloseHandle(h); }
+        HandleGuard(const HandleGuard&) = delete;
+        HandleGuard& operator=(const HandleGuard&) = delete;
+    };
+
+    // Restores a normal attribute set on every exit path (a read-only file cannot be removed).
+    struct AttributeGuard
+    {
+        std::filesystem::path p;
+        explicit AttributeGuard(std::filesystem::path v) : p(std::move(v)) {}
+        ~AttributeGuard() { ::SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_NORMAL); }
+    };
+
     void WriteAll(const std::filesystem::path& p, std::string_view bytes)
     {
         std::ofstream(p, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -54,8 +73,9 @@ TEST_CASE("text file io: a file another handle holds open for writing still read
     const ScratchDir s("arcane-te2-read-shared");
     const std::filesystem::path p = s.dir / "game.log";
     WriteAll(p, "line 1\nline 2\n");
-    HANDLE writer = ::CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const HandleGuard writerGuard(::CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const HANDLE writer = writerGuard.h;
     REQUIRE(writer != INVALID_HANDLE_VALUE);
 
     // A reader that does not share WRITE is refused while the writer holds the file...
@@ -80,7 +100,6 @@ TEST_CASE("text file io: a file another handle holds open for writing still read
     REQUIRE(tail.has_value());
     CHECK(*tail == "line 3\n");
     CHECK(StatFile(p).size == 21u);
-    ::CloseHandle(writer);
 }
 
 TEST_CASE("text file io: the size limit, a missing file and the stat", "[text-io]")
@@ -99,6 +118,7 @@ TEST_CASE("text file io: the size limit, a missing file and the stat", "[text-io
     CHECK(missing.win32Error == ERROR_FILE_NOT_FOUND);
     CHECK_FALSE(StatFile(s.dir / "gone.txt").exists);
 
+    const AttributeGuard attrGuard(p);
     REQUIRE(::SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_READONLY));
     const FileStamp st = StatFile(p);
     CHECK(st.exists);
