@@ -19,6 +19,7 @@
 #include <Arcane/Reflection.hpp>
 
 #include <cstdint>
+#include <string>
 
 namespace Arcane::Editor
 {
@@ -31,6 +32,22 @@ namespace Arcane::Editor
         ARC_REFLECT_ENUM_VALUE(TextLineEnding, CRLF)
     ARC_END_REFLECT_ENUM()
 
+    // editor.text.lineNumbers (spec s5.1). Stored by ordinal: append only.
+    enum class TextLineNumbers : std::uint8_t
+    {
+        Off      = 0,
+        Absolute = 1,
+        Relative = 2,
+        Hybrid   = 3,   // relative distances, the current row absolute
+    };
+
+    ARC_REFLECT_ENUM(TextLineNumbers)
+        ARC_REFLECT_ENUM_VALUE(TextLineNumbers, Off)
+        ARC_REFLECT_ENUM_VALUE(TextLineNumbers, Absolute)
+        ARC_REFLECT_ENUM_VALUE(TextLineNumbers, Relative)
+        ARC_REFLECT_ENUM_VALUE(TextLineNumbers, Hybrid)
+    ARC_END_REFLECT_ENUM()
+
     struct TextSettings
     {
         std::uint32_t undoGroupMs = 300;   // typing within this window joins the previous undo step
@@ -40,6 +57,17 @@ namespace Arcane::Editor
         bool insertSpaces = true;     // per project: indent with spaces (true) or tab characters
         bool autoIndent = true;       // Enter keeps the current row's indentation
         std::uint32_t maxCursors = 10000;   // more cursors than this asks first (spec s3.2)
+        // ---- TE2: the first visible editor (spec s3.5, s5.1, s5.3) ----
+        std::string     font                   = "JetBrains Mono";   // a family from the Fonts page list (Restart)
+        float           fontSize               = 16.0f;              // px at zoom 1; Ctrl+wheel zooms per document
+        TextLineNumbers lineNumbers            = TextLineNumbers::Absolute;
+        bool            caretBlink             = true;
+        bool            highlightCurrentLine   = true;
+        std::uint32_t   openMaxMB              = 512;                // above it: "open externally" (Dev)
+        std::uint32_t   recentWriteSeconds     = 10;                 // a save after an external write this recent asks first (Dev)
+        bool            ensureFinalNewline     = false;
+        bool            trimTrailingWhitespace = false;
+        double          watchPollSeconds       = 1.0;                // external-change poll; appends land at once, rewrites once settled (TE2-17, D-R10) (Dev)
     };
 
     [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept

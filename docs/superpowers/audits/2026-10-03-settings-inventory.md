@@ -210,6 +210,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `editor.text.defaultLineEnding` | the line-ending default spec s8 lets a project override (not in s8's list by name) | text-editor plan TE1-11 |
 | (none) | `editor.text.tabSize`, `editor.text.insertSpaces`, `editor.text.autoIndent` | the text editor's indentation settings (text-editor spec s6.4, s8) | text-editor plan TE1-15 |
 | (none) | `editor.text.maxCursors` | the s3.2 cursor-count confirmation (text-editor spec s8) | text-editor plan TE1-17 |
+| (none) | `editor.text.font`, `editor.text.fontSize`, `editor.text.lineNumbers`, `editor.text.caretBlink`, `editor.text.highlightCurrentLine`, `editor.text.openMaxMB`, `editor.text.recentWriteSeconds`, `editor.text.ensureFinalNewline`, `editor.text.trimTrailingWhitespace`, `editor.text.watchPollSeconds` | the first visible text editor's settings (text-editor spec s5.1, s5.3, s8; `recentWriteSeconds` and `watchPollSeconds` are s8 amendments), declared by `TextSettings` | text-editor plan TE2-2 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1634,6 +1635,16 @@ Tunables inside the stores that are not already listed under the viewport and la
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | indent with spaces | true | SETTING | editor.text.insertSpaces | TextSettings | Editor | Pref-P | Live | — | N | spec s6.4, s8: editor-wide; per project (TE1-15) |
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | keep indentation on Enter | true | SETTING | editor.text.autoIndent | TextSettings | Editor | Pref-M | Live | — | N | spec s8 (TE1-15) |
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | cursor-count confirmation threshold | 10000 | SETTING | editor.text.maxCursors | TextSettings | Editor Dev | Pref-M | Live | 2..1000000 | N | spec s3.2, s8: above it, cursor-making commands ask first; a limit, so Dev (TE1-17) |
+| TextEditor/TextSettings.hpp | text font family | JetBrains Mono | SETTING | editor.text.font | TextSettings | Editor | Pref-M | Restart | — | N | text editor spec s5.1 (TE2-2): the face text documents draw with |
+| TextEditor/TextSettings.hpp | text font size | 16 px | SETTING | editor.text.fontSize | TextSettings | Editor | Pref-M | Live | 6..72 | N | spec s5.1 (TE2-2); Ctrl+wheel zoom is per document, not this |
+| TextEditor/TextSettings.hpp | line numbers mode | Absolute | SETTING | editor.text.lineNumbers | TextSettings | Editor | Pref-M | Live | — | N | spec s5.1 (TE2-2) |
+| TextEditor/TextSettings.hpp | caret blink | on | SETTING | editor.text.caretBlink | TextSettings | Editor | Pref-M | Live | — | N | spec s5.1 (TE2-2) |
+| TextEditor/TextSettings.hpp | current-line highlight | on | SETTING | editor.text.highlightCurrentLine | TextSettings | Editor | Pref-M | Live | — | N | spec s5.1 (TE2-2) |
+| TextEditor/TextSettings.hpp | open size limit | 512 MB | SETTING | editor.text.openMaxMB | TextSettings | Editor Dev | Pref-M | Live | 1..4096 | N | spec s3.5 (TE2-2) |
+| TextEditor/TextSettings.hpp | recent external write window | 10 s | SETTING | editor.text.recentWriteSeconds | TextSettings | Editor Dev | Pref-M | Live | 0..3600 | N | spec s5.3 (TE2-2) |
+| TextEditor/TextSettings.hpp | ensure final newline on save | off | SETTING | editor.text.ensureFinalNewline | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
+| TextEditor/TextSettings.hpp | trim trailing whitespace on save | off | SETTING | editor.text.trimTrailingWhitespace | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
+| TextEditor/TextSettings.hpp | external-change poll interval | 1 s | SETTING | editor.text.watchPollSeconds | TextSettings | Editor Dev | Pref-M | Live | 0.05..60 | N | spec s5.3 "debounced" (TE2-2; appends act at once, CANON D6); = editor.assets.watchPollSeconds' cadence |
 
 ### Existing cvars (e)
 
