@@ -390,7 +390,13 @@ namespace Arcane::Text
     void TextBuffer::AppendExternal(std::string_view tail, const EolMap& tailEols)
     {
         assert(!m_notifying && m_depth == 0 && "AppendExternal inside a transaction or an observer callback");
-        if (m_notifying || m_depth > 0 || tail.empty()) return;
+        if (m_notifying || m_depth > 0)
+        {
+            ARC_WARN("TextBuffer::AppendExternal refused: {}", m_notifying ? "called from an observer callback" : "inside a transaction");
+            return;
+        }
+        assert(tail.find('') == std::string_view::npos && "AppendExternal tail is LF-only; the caller normalizes");
+        if (tail.empty()) return;
         const ByteOffset size = m_rope.Size();
         const std::uint32_t lastRow = m_rope.LineCount() - 1;
         const std::uint32_t breaks = CountNewlines(tail);
@@ -413,7 +419,12 @@ namespace Arcane::Text
     void TextBuffer::ReloadExternal(std::string newText, EolMap newEols, const SelectionSet& before)
     {
         assert(!m_notifying && m_depth == 0 && "ReloadExternal inside a transaction or an observer callback");
-        if (m_notifying || m_depth > 0) return;
+        if (m_notifying || m_depth > 0)
+        {
+            ARC_WARN("TextBuffer::ReloadExternal refused: {}", m_notifying ? "called from an observer callback" : "inside a transaction");
+            return;
+        }
+        assert(newText.find('') == std::string::npos && "ReloadExternal text is LF-only; the caller normalizes");
         m_lastReloadClearedHistory = false;
 
         // Trim to the changed middle: the common prefix and suffix stay put.

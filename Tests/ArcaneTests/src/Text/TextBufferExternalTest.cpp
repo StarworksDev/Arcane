@@ -126,7 +126,7 @@ TEST_CASE("ReloadExternal: an entry over the cap clears the history even when th
 
 TEST_CASE("ReloadExternal: the trimmed middle never splits a code point", "[text-buffer]")
 {
-    // old "x" "é" "a" "y" = 78 C3 A9 61 79; new "x" "ê" "b" "y" = 78 C3 AA 62 79.
+    // old "x" U+00E9 (C3 A9) "a" "y" = 78 C3 A9 61 79; new "x" U+00EA (C3 AA) "b" "y" = 78 C3 AA 62 79.
     // The byte-wise common prefix is 78 C3; it snaps back to 1 so the changed
     // middle begins on a code point, and the suffix "y" is already a start.
     struct Spy : EditObserver
@@ -136,7 +136,7 @@ TEST_CASE("ReloadExternal: the trimmed middle never splits a code point", "[text
     } spy;
     TextBuffer buf(Rope::FromUtf8("x\xC3\xA9" "ay"), EolMap{});
     buf.AddObserver(spy);
-    const SelectionSet s = SelectionSet::Cursor(3);   // between "é" and "a": inside the changed middle
+    const SelectionSet s = SelectionSet::Cursor(3);   // between U+00E9 (C3 A9) and "a": inside the changed middle
     buf.ReloadExternal("x\xC3\xAA" "by", s);
     REQUIRE(spy.seen.size() == 1u);
     CHECK(spy.seen[0].begin == 1u);
@@ -146,10 +146,10 @@ TEST_CASE("ReloadExternal: the trimmed middle never splits a code point", "[text
     REQUIRE(buf.Undo(u));
     REQUIRE(buf.Redo(u));                              // u = the reload's mapped selections
     const ByteOffset head = u.Primary().head;
-    CHECK((head == 1u || head == 4u));                 // a code-point start of "x" "ê" "b" "y", never 2
+    CHECK((head == 1u || head == 4u));                 // a code-point start of "x" U+00EA (C3 AA) "b" "y", never 2
     buf.RemoveObserver(spy);
 
-    // The suffix side: "é" C3 A9 -> "ĩ" C4 A9 share only the trail byte A9.
+    // The suffix side: U+00E9 (C3 A9) -> U+0129 (C4 A9) share only the trail byte A9.
     TextBuffer tail(Rope::FromUtf8("q\xC3\xA9"), EolMap{});
     tail.AddObserver(spy);
     tail.ReloadExternal("q\xC4\xA9", SelectionSet::Cursor(3));
@@ -355,3 +355,56 @@ TEST_CASE("Merging typing steps charges only what the merge keeps", "[text-buffe
     single.EndTransaction(SelectionSet::Cursor(N));
     CHECK(merged.UndoBytes() == single.UndoBytes());
 }
+
+#ifdef NDEBUG
+TEST_CASE("External entry points refuse from an observer callback", "[text-buffer][guard]")
+{
+    struct Mutator final : EditObserver
+    {
+        TextBuffer* buf = nullptr;
+        bool converted = true;
+        void OnBufferEdited(std::span<const EditShift>, std::uint64_t) override
+        {
+            SelectionSet s;
+            buf->AppendExternal("tail\n");
+            buf->ReloadExternal("other", s);
+            converted = buf->ConvertLineEndings(Eol::CRLF, s);
+            buf->ClearHistory();
+        }
+    };
+    TextBuffer buf(Rope::FromUtf8("abc\n"), EolMap{});
+    Mutator m;
+    m.buf = &buf;
+    buf.AddObserver(m);
+    SelectionSet s;
+    Commit(buf, s, { { { 0, 0 }, "X" } });
+    CHECK(buf.Text().ToString() == "Xabc\n");
+    CHECK(buf.Version() == 1u);
+    CHECK(buf.UndoDepth() == 1u);
+    CHECK_FALSE(m.converted);
+    CHECK(buf.CanUndo());
+    buf.RemoveObserver(m);
+}
+
+TEST_CASE("External entry points refuse inside a transaction", "[text-buffer][guard]")
+{
+    TextBuffer buf(Rope::FromUtf8("abc\n"), EolMap{});
+    SelectionSet s;
+    Commit(buf, s, { { { 0, 0 }, "X" } });
+    buf.BeginTransaction(s);
+    const auto version = buf.Version();
+    const auto depth = buf.UndoDepth();
+    buf.AppendExternal("tail\n");
+    CHECK(buf.Text().ToString() == "Xabc\n");
+    CHECK(buf.Version() == version);
+    buf.ReloadExternal("other", s);
+    CHECK(buf.Text().ToString() == "Xabc\n");
+    CHECK(buf.UndoDepth() == depth);
+    CHECK_FALSE(buf.ConvertLineEndings(Eol::CRLF, s));
+    buf.ClearHistory();
+    buf.EndTransaction(s);
+    CHECK(buf.UndoDepth() == depth);
+    CHECK(buf.UndoBytes() == buf.RecomputeUndoBytes());
+    CHECK(buf.UndoBytes() > 0u);
+}
+#endif

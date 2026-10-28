@@ -124,7 +124,8 @@ namespace Arcane::Text
         void SetClock(Clock clock);                       // tests inject one; default steady_clock
         [[nodiscard]] std::uint64_t UndoBytes() const noexcept { return m_undoBytes + m_redoBytes; }
         [[nodiscard]] std::uint64_t DroppedUndoEntries() const noexcept { return m_dropped; }
-        // Audit: re-weighs every entry on both stacks. Always equals UndoBytes() (tests pin it).
+        // Const diagnostic for invariant checks: re-weighs every entry on both stacks.
+        // Always equals UndoBytes() (tests pin it); not for production paths.
         [[nodiscard]] std::uint64_t RecomputeUndoBytes() const;
 
         // spec s3.5: not an undo entry; changeId and savedChangeId unchanged; version bumps.
