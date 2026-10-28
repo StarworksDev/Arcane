@@ -10,9 +10,11 @@
 // which is what makes every command multi-cursor-correct and atomic, and what
 // lets vim operators reuse these commands (s6.2).
 
+#include <Arcane/Text/Core/DisplayMap.hpp>
 #include <Arcane/Text/Core/TextBuffer.hpp>
 #include <Arcane/Modules/ArcaneTextApi.hpp>
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -20,10 +22,51 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Arcane::Text
 {
+    // Display-column metric for vertical motion and column cursors. Display
+    // columns belong to the view (spec s3.2); the core default counts one column
+    // per grapheme and expands tabs, and TE2's view supplies glyph-aware widths.
+    class ARC_TEXT_API ColumnModel   // exported: TE2's view derives from it, and GraphemeColumnModel's base must be (C4275)
+    {
+    public:
+        virtual ~ColumnModel() = default;
+        [[nodiscard]] virtual std::uint32_t ColumnOf(const Rope& text, ByteOffset offset) const = 0;
+        // The last boundary on `row` whose column is <= column (the row end when the row is shorter).
+        [[nodiscard]] virtual ByteOffset OffsetAtColumn(const Rope& text, std::uint32_t row, std::uint32_t column) const = 0;
+    };
+
+    class ARC_TEXT_API GraphemeColumnModel final : public ColumnModel
+    {
+    public:
+        explicit GraphemeColumnModel(std::uint32_t tabSize = 4) : m_tab(tabSize == 0 ? 1 : tabSize) {}
+        [[nodiscard]] std::uint32_t ColumnOf(const Rope& text, ByteOffset offset) const override;
+        [[nodiscard]] ByteOffset OffsetAtColumn(const Rope& text, std::uint32_t row, std::uint32_t column) const override;
+
+    private:
+        std::uint32_t m_tab;
+    };
+
+    // Word characters (vim's iskeyword; a grammar's "wordChars", TE3). ASCII
+    // from the set; every non-ASCII code point outside a whitespace/punctuation/
+    // symbol table counts as a letter or digit (approximating \p{L}\p{N}, s11.3).
+    struct ARC_TEXT_API WordChars
+    {
+        std::bitset<128> ascii;
+        WordChars();   // [A-Za-z0-9_]
+        [[nodiscard]] static WordChars FromSpec(std::string_view spec);   // "A-Za-z0-9_": ranges and single characters
+        [[nodiscard]] bool IsWord(char32_t cp) const noexcept;
+
+    private:
+        explicit WordChars(std::bitset<128> bits) : ascii(bits) {}   // FromSpec's starting point
+    };
+
+    enum class CharClass : std::uint8_t { Whitespace, Newline, Word, Punctuation };
+    [[nodiscard]] ARC_TEXT_API CharClass ClassifyChar(char32_t cp, bool valid, const WordChars& words) noexcept;   // an invalid byte is Punctuation
+
     // What the commands read. The editor fills it from TextSettings
     // (Editor::ApplyEditSettings) and, from TE3, from the grammar.
     struct EditContext
@@ -31,6 +74,9 @@ namespace Arcane::Text
         std::uint32_t tabSize = 4;    // editor.text.tabSize (TextSettingsTest pins the defaults equal)
         bool insertSpaces = true;     // editor.text.insertSpaces
         bool autoIndent = true;       // editor.text.autoIndent
+        WordChars wordChars;                    // grammar-derived from TE3
+        const DisplayMap* display = nullptr;    // the view's fold layer; null = every row visible
+        const ColumnModel* columns = nullptr;   // the view's column metric; null = GraphemeColumnModel(tabSize)
     };
 
     class ARC_TEXT_API TextCommands
@@ -86,6 +132,32 @@ namespace Arcane::Text
         void Tab();        // multi-row selections: Indent(); else spaces to the next tab stop (or a tab)
         void Indent();     // one indent unit at the start of every covered non-blank row
         void Outdent();    // removes one tab, or up to tabSize leading spaces, per covered row
+
+        // ---- motions (each breaks the undo group first, spec s3.3) ----
+        void MoveLeft(bool extend);
+        void MoveRight(bool extend);
+        void MoveWordLeft(bool extend);
+        void MoveWordRight(bool extend);
+        void MoveUp(bool extend);
+        void MoveDown(bool extend);
+        void MovePageUp(std::uint32_t rows, bool extend);
+        void MovePageDown(std::uint32_t rows, bool extend);
+        void MoveLineStart(bool extend);   // smart home: first non-blank, then column 0
+        void MoveLineEnd(bool extend);
+        void MoveDocumentStart(bool extend);
+        void MoveDocumentEnd(bool extend);
+        void SelectAll();
+        void DeleteWordBack();
+        void DeleteWordForward();
+
+        // ---- pure motion helpers (vim motions reuse them, spec s6.2) ----
+        [[nodiscard]] ByteOffset WordLeftFrom(ByteOffset offset) const;
+        [[nodiscard]] ByteOffset WordRightFrom(ByteOffset offset) const;
+        // `rows` display rows from head's row at the goal column (head's own column when unset).
+        // Beyond the edges: the document start/end, or the first/last row when clampToRows.
+        [[nodiscard]] std::pair<ByteOffset, std::uint32_t> VerticalTarget(ByteOffset head, std::int64_t rows,
+                                                                          std::optional<std::uint32_t> goal, bool clampToRows) const;
+        [[nodiscard]] const ColumnModel& Columns() const noexcept { return m_ctx.columns ? *m_ctx.columns : m_defaultColumns; }
         [[nodiscard]] std::vector<std::string> CopySelections() const;
         bool Undo();
         bool Redo();
@@ -93,8 +165,30 @@ namespace Arcane::Text
         [[nodiscard]] static std::string NormalizeNewlines(std::string_view text);
 
     private:
+        // target(const Selection&) -> std::pair<ByteOffset, std::optional<std::uint32_t>> (new head, goal).
+        template <class F>
+        void Move(bool extend, F&& target)
+        {
+            m_buffer.BreakUndoGroup();
+            if (extend)
+            {
+                m_sels.MoveWith([&](Selection& s) {
+                    auto [head, goal] = target(s);
+                    s.head = head;
+                    s.goalColumn = goal;
+                });
+                return;
+            }
+            m_sels.MoveWith([&](Selection& s) {
+                auto [head, goal] = target(s);
+                s.anchor = s.head = head;
+                s.goalColumn = goal;
+            });
+        }
+
         TextBuffer&   m_buffer;
         SelectionSet& m_sels;
         EditContext   m_ctx;
+        GraphemeColumnModel m_defaultColumns;
     };
 }

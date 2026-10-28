@@ -1,8 +1,12 @@
 #include <Arcane/Text/Core/TextCommands.hpp>
 
+#include <Arcane/Core/Constant.hpp>
 #include <Arcane/Text/Core/Graphemes.hpp>
+#include <Arcane/Text/Core/Utf8.hpp>
 
 #include <algorithm>
+#include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -63,6 +67,61 @@ namespace Arcane::Text
             return col;
         }
 
+        ARC_CONSTANT("Unicode data: the non-ASCII code points that are never word characters (spaces, general punctuation, symbols, emoji) -- an approximation of not-\\p{L}\\p{N}, not a tunable")
+        constexpr CodePointRange kNonWord[] = {
+            { 0x00A1, 0x00A9 }, { 0x00AB, 0x00AC }, { 0x00AE, 0x00B1 }, { 0x00B4, 0x00B4 }, { 0x00B6, 0x00B8 },
+            { 0x00BB, 0x00BB }, { 0x00BF, 0x00BF }, { 0x00D7, 0x00D7 }, { 0x00F7, 0x00F7 }, { 0x2010, 0x2027 },
+            { 0x2030, 0x205E }, { 0x20A0, 0x20CF }, { 0x2190, 0x23FF }, { 0x2500, 0x27BF }, { 0x2E00, 0x2E7F },
+            { 0x3001, 0x3003 }, { 0x3008, 0x3011 }, { 0x3014, 0x301F }, { 0xFE30, 0xFE4F }, { 0xFF01, 0xFF0F },
+            { 0xFF1A, 0xFF20 }, { 0xFF3B, 0xFF40 }, { 0xFF5B, 0xFF65 }, { 0x1F000, 0x1FAFF },
+        };
+
+        ARC_CONSTANT("Unicode data: White_Space code points above ASCII -- a published property, not a tunable")
+        constexpr CodePointRange kUnicodeSpace[] = {
+            { 0x00A0, 0x00A0 }, { 0x1680, 0x1680 }, { 0x2000, 0x200A }, { 0x2028, 0x2029 }, { 0x202F, 0x202F },
+            { 0x205F, 0x205F }, { 0x3000, 0x3000 },
+        };
+
+        bool InRanges(std::span<const CodePointRange> table, char32_t cp) noexcept
+        {
+            const auto it = std::upper_bound(table.begin(), table.end(), cp,
+                                             [](char32_t v, const CodePointRange& r) { return v < r.lo; });
+            return it != table.begin() && cp <= std::prev(it)->hi;
+        }
+
+        Utf8::Unit UnitAt(const Rope& t, ByteOffset at)
+        {
+            std::string buf;
+            t.CopyTo({ at, std::min(t.Size(), at + 4) }, buf);
+            return Utf8::DecodeAt(buf, 0);
+        }
+
+        // The unit that ends at `at` (> 0) and where it starts.
+        std::pair<Utf8::Unit, ByteOffset> UnitBefore(const Rope& t, ByteOffset at)
+        {
+            const ByteOffset from = at >= 4 ? at - 4 : 0;
+            std::string buf;
+            t.CopyTo({ from, at }, buf);
+            const std::size_t start = Utf8::PrevUnitStart(buf, buf.size());
+            return { Utf8::DecodeAt(buf, start), from + start };
+        }
+
+        std::uint32_t LeadingColumns(std::string_view prefix, std::uint32_t tab, std::size_t& graphemeEnd, std::uint32_t stopAt)
+        {
+            // Walks graphemes of prefix; stops before the first one whose end column would pass stopAt.
+            std::uint32_t col = 0;
+            std::size_t i = 0;
+            while (i < prefix.size())
+            {
+                const std::uint32_t next = prefix[i] == '\t' ? (col / tab + 1) * tab : col + 1;
+                if (next > stopAt) break;
+                col = next;
+                i = NextGraphemeBoundary(prefix, i);
+            }
+            graphemeEnd = i;
+            return col;
+        }
+
         struct RowSpan
         {
             std::uint32_t first = 0, last = 0;
@@ -97,11 +156,67 @@ namespace Arcane::Text
     }
 
     TextCommands::TextCommands(TextBuffer& buffer, SelectionSet& selections, EditContext context)
-        : m_buffer(buffer), m_sels(selections), m_ctx(std::move(context))
+        : m_buffer(buffer), m_sels(selections), m_ctx(std::move(context)), m_defaultColumns(m_ctx.tabSize)
     {
     }
 
-    void TextCommands::SetContext(EditContext context) { m_ctx = std::move(context); }
+    void TextCommands::SetContext(EditContext context)
+    {
+        m_ctx = std::move(context);
+        m_defaultColumns = GraphemeColumnModel(m_ctx.tabSize);
+    }
+
+    std::uint32_t GraphemeColumnModel::ColumnOf(const Rope& text, ByteOffset offset) const
+    {
+        const Point p = text.OffsetToPoint(offset);
+        return ColumnInLine(text.Substr({ offset - p.col, offset }), m_tab);
+    }
+
+    ByteOffset GraphemeColumnModel::OffsetAtColumn(const Rope& text, std::uint32_t row, std::uint32_t column) const
+    {
+        const ByteOffset start = text.LineStart(row);
+        const std::string line = text.Substr({ start, text.LineEnd(row) });
+        std::size_t end = 0;
+        LeadingColumns(line, m_tab, end, column);
+        return start + end;
+    }
+
+    WordChars::WordChars() : WordChars(FromSpec("A-Za-z0-9_")) {}
+
+    WordChars WordChars::FromSpec(std::string_view spec)
+    {
+        WordChars w{ std::bitset<128>{} };
+        for (std::size_t i = 0; i < spec.size(); ++i)
+        {
+            const auto a = static_cast<unsigned char>(spec[i]);
+            if (i + 2 < spec.size() && spec[i + 1] == '-')
+            {
+                const auto b = static_cast<unsigned char>(spec[i + 2]);
+                for (unsigned c = a; c <= b && c < 128; ++c) w.ascii.set(c);
+                i += 2;
+            }
+            else if (a < 128)
+            {
+                w.ascii.set(a);
+            }
+        }
+        return w;
+    }
+
+    bool WordChars::IsWord(char32_t cp) const noexcept
+    {
+        if (cp < 128) return ascii.test(static_cast<std::size_t>(cp));
+        return !InRanges(kNonWord, cp) && !InRanges(kUnicodeSpace, cp);
+    }
+
+    CharClass ClassifyChar(char32_t cp, bool valid, const WordChars& words) noexcept
+    {
+        if (!valid) return CharClass::Punctuation;
+        if (cp == U'\n') return CharClass::Newline;
+        if (cp == U' ' || cp == U'\t' || cp == U'\r' || cp == 0x0B || cp == 0x0C || InRanges(kUnicodeSpace, cp))
+            return CharClass::Whitespace;
+        return words.IsWord(cp) ? CharClass::Word : CharClass::Punctuation;
+    }
 
     std::string TextCommands::NormalizeNewlines(std::string_view text)
     {
@@ -401,4 +516,202 @@ namespace Arcane::Text
 
     bool TextCommands::Undo() { return m_buffer.Undo(m_sels); }
     bool TextCommands::Redo() { return m_buffer.Redo(m_sels); }
+
+    ByteOffset TextCommands::WordRightFrom(ByteOffset p) const
+    {
+        const Rope& t = m_buffer.Text();
+        const ByteOffset size = t.Size();
+        const auto classAt = [&](ByteOffset at) {
+            const Utf8::Unit u = UnitAt(t, at);
+            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars), at + u.length };
+        };
+        if (p >= size) return size;
+        if (const auto [c, next] = classAt(p); c == CharClass::Newline) return next;   // cross one line break
+        ByteOffset q = p;
+        while (q < size)
+        {
+            const auto [c, next] = classAt(q);
+            if (c != CharClass::Whitespace) break;
+            q = next;
+        }
+        if (q >= size) return size;
+        const CharClass run = classAt(q).first;
+        if (run == CharClass::Newline) return q;   // stop before the line break
+        while (q < size)
+        {
+            const auto [c, next] = classAt(q);
+            if (c != run) break;
+            q = next;
+        }
+        return q;
+    }
+
+    ByteOffset TextCommands::WordLeftFrom(ByteOffset p) const
+    {
+        const Rope& t = m_buffer.Text();
+        const auto classBefore = [&](ByteOffset at) {
+            const auto [u, start] = UnitBefore(t, at);
+            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars), start };
+        };
+        if (p == 0) return 0;
+        if (const auto [c, start] = classBefore(p); c == CharClass::Newline) return start;
+        ByteOffset q = p;
+        while (q > 0)
+        {
+            const auto [c, start] = classBefore(q);
+            if (c != CharClass::Whitespace) break;
+            q = start;
+        }
+        if (q == 0) return 0;
+        const CharClass run = classBefore(q).first;
+        if (run == CharClass::Newline) return q;
+        while (q > 0)
+        {
+            const auto [c, start] = classBefore(q);
+            if (c != run) break;
+            q = start;
+        }
+        return q;
+    }
+
+    std::pair<ByteOffset, std::uint32_t> TextCommands::VerticalTarget(ByteOffset head, std::int64_t rows,
+                                                                      std::optional<std::uint32_t> goal, bool clampToRows) const
+    {
+        const Rope& t = m_buffer.Text();
+        const ColumnModel& cm = Columns();
+        const std::uint32_t col = goal ? *goal : cm.ColumnOf(t, head);
+        const std::uint32_t row = t.OffsetToPoint(head).row;
+        const DisplayMap* dm = m_ctx.display;
+        const std::int64_t last = static_cast<std::int64_t>(dm ? dm->DisplayRowCount() : t.LineCount()) - 1;
+        const std::int64_t from = dm ? dm->BufferRowToDisplay(row) : row;
+        std::int64_t to = from + rows;
+        if (to < 0)
+        {
+            if (!clampToRows) return { 0, col };
+            to = 0;
+        }
+        if (to > last)
+        {
+            if (!clampToRows) return { t.Size(), col };
+            to = last;
+        }
+        const auto target = static_cast<std::uint32_t>(dm ? dm->DisplayRowToBuffer(static_cast<std::uint32_t>(to)) : to);
+        return { cm.OffsetAtColumn(t, target, col), col };
+    }
+
+    void TextCommands::MoveLeft(bool extend)
+    {
+        const Rope& t = m_buffer.Text();
+        Move(extend, [&](const Selection& s) {
+            const ByteOffset to = (!extend && !s.Empty()) ? s.Start() : PrevGraphemeBoundary(t, s.head);
+            return std::pair{ to, std::optional<std::uint32_t>{} };
+        });
+    }
+
+    void TextCommands::MoveRight(bool extend)
+    {
+        const Rope& t = m_buffer.Text();
+        Move(extend, [&](const Selection& s) {
+            const ByteOffset to = (!extend && !s.Empty()) ? s.End() : NextGraphemeBoundary(t, s.head);
+            return std::pair{ to, std::optional<std::uint32_t>{} };
+        });
+    }
+
+    void TextCommands::MoveWordLeft(bool extend)
+    {
+        Move(extend, [&](const Selection& s) { return std::pair{ WordLeftFrom(s.head), std::optional<std::uint32_t>{} }; });
+    }
+
+    void TextCommands::MoveWordRight(bool extend)
+    {
+        Move(extend, [&](const Selection& s) { return std::pair{ WordRightFrom(s.head), std::optional<std::uint32_t>{} }; });
+    }
+
+    void TextCommands::MoveUp(bool extend)
+    {
+        Move(extend, [&](const Selection& s) {
+            const auto [to, col] = VerticalTarget(s.head, -1, s.goalColumn, false);
+            return std::pair{ to, std::optional<std::uint32_t>(col) };
+        });
+    }
+
+    void TextCommands::MoveDown(bool extend)
+    {
+        Move(extend, [&](const Selection& s) {
+            const auto [to, col] = VerticalTarget(s.head, 1, s.goalColumn, false);
+            return std::pair{ to, std::optional<std::uint32_t>(col) };
+        });
+    }
+
+    void TextCommands::MovePageUp(std::uint32_t rows, bool extend)
+    {
+        Move(extend, [&](const Selection& s) {
+            const auto [to, col] = VerticalTarget(s.head, -static_cast<std::int64_t>(rows), s.goalColumn, true);
+            return std::pair{ to, std::optional<std::uint32_t>(col) };
+        });
+    }
+
+    void TextCommands::MovePageDown(std::uint32_t rows, bool extend)
+    {
+        Move(extend, [&](const Selection& s) {
+            const auto [to, col] = VerticalTarget(s.head, static_cast<std::int64_t>(rows), s.goalColumn, true);
+            return std::pair{ to, std::optional<std::uint32_t>(col) };
+        });
+    }
+
+    void TextCommands::MoveLineStart(bool extend)
+    {
+        const Rope& t = m_buffer.Text();
+        Move(extend, [&](const Selection& s) {
+            const std::uint32_t row = t.OffsetToPoint(s.head).row;
+            const ByteOffset start = t.LineStart(row);
+            const ByteOffset firstNonBlank = start + LeadingWhitespace(LineText(t, row));
+            return std::pair{ s.head == firstNonBlank ? start : firstNonBlank, std::optional<std::uint32_t>{} };
+        });
+    }
+
+    void TextCommands::MoveLineEnd(bool extend)
+    {
+        const Rope& t = m_buffer.Text();
+        Move(extend, [&](const Selection& s) {
+            return std::pair{ t.LineEnd(t.OffsetToPoint(s.head).row), std::optional<std::uint32_t>{} };
+        });
+    }
+
+    void TextCommands::MoveDocumentStart(bool extend)
+    {
+        Move(extend, [](const Selection&) { return std::pair{ ByteOffset(0), std::optional<std::uint32_t>{} }; });
+    }
+
+    void TextCommands::MoveDocumentEnd(bool extend)
+    {
+        const ByteOffset end = m_buffer.Text().Size();
+        Move(extend, [end](const Selection&) { return std::pair{ end, std::optional<std::uint32_t>{} }; });
+    }
+
+    void TextCommands::SelectAll()
+    {
+        m_buffer.BreakUndoGroup();
+        m_sels.SetSingle(0, m_buffer.Text().Size());
+    }
+
+    void TextCommands::DeleteWordBack()
+    {
+        EditEach(TransactionKind::Deleting, [&](const Selection& s) -> std::optional<SelectionEdit> {
+            if (!s.Empty()) return SelectionEdit{ { s.Range(), {} }, 0, 0 };
+            const ByteOffset from = WordLeftFrom(s.head);
+            if (from == s.head) return std::nullopt;
+            return SelectionEdit{ { { from, s.head }, {} }, 0, 0 };
+        });
+    }
+
+    void TextCommands::DeleteWordForward()
+    {
+        EditEach(TransactionKind::Deleting, [&](const Selection& s) -> std::optional<SelectionEdit> {
+            if (!s.Empty()) return SelectionEdit{ { s.Range(), {} }, 0, 0 };
+            const ByteOffset to = WordRightFrom(s.head);
+            if (to == s.head) return std::nullopt;
+            return SelectionEdit{ { { s.head, to }, {} }, 0, 0 };
+        });
+    }
 }
