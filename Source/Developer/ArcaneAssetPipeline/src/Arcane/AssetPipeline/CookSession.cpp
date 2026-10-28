@@ -5,6 +5,7 @@
 #include "Arcane/AssetPipeline/CookKey.hpp"
 
 #include <Arcane/Core/Constant.hpp>
+#include <Arcane/IO/TransientFiles.hpp>   // the `.arctmp~` rule (text editor spec s5.3)
 #include <Arcane/IO/ReadRegularFile.hpp>
 
 #include <Json.hpp>
@@ -94,6 +95,7 @@ namespace Arcane::AssetPipeline
                 const fs::directory_entry& entry = *it;
                 std::error_code fileEc;
                 if (!entry.is_regular_file(fileEc) || fileEc) continue;
+                if (Arcane::IsTransientSaveFile(entry.path())) continue;   // a text save's temp/backup
                 if (!MatchesAnyExtension(entry.path(), extensions)) continue;
 
                 fs::path meta = entry.path();

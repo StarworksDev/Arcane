@@ -3,6 +3,7 @@
 #include <Arcane/Base/DiagEnvelope.hpp>   // Diag::ReadFile -- .arcdiag's own guid reader (F-7/Task 9)
 #include <Arcane/Base/Diagnostics.hpp>
 #include <Arcane/Base/Log.hpp>
+#include <Arcane/IO/TransientFiles.hpp>   // the `.arctmp~` rule (text editor spec s5.3)
 
 #include <Json.hpp>
 
@@ -324,6 +325,11 @@ namespace Arcane
                                                const std::filesystem::path& contentDir,
                                                std::string_view scheme)
     {
+        // A text save's temp or backup (`.arctmp~`) is never an asset: not read,
+        // not minted, not written to -- whatever extension the name ends with.
+        if (IsTransientSaveFile(file))
+            return std::nullopt;
+
         const std::string ext = LowerExt(file);
 
         // A .meta is a sidecar carrying another file's identity, not an asset itself.
@@ -500,6 +506,8 @@ namespace Arcane
 
     std::optional<Guid> AssetRegistry::PeekId(const std::filesystem::path& file)
     {
+        if (IsTransientSaveFile(file))
+            return std::nullopt;   // the `.arctmp~` rule: a save's temp never carries an identity
         std::error_code ec;
         if (!std::filesystem::is_regular_file(file, ec))
             return std::nullopt;   // the scan only ever sees files that exist

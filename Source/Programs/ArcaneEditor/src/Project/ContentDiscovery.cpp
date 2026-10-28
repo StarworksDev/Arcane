@@ -4,6 +4,7 @@
 
 #include <Arcane/Project/AssetRegistry.hpp>
 #include <Arcane/Project/MountTable.hpp>
+#include <Arcane/IO/TransientFiles.hpp>   // the `.arctmp~` rule (text editor spec s5.3)
 
 #include <algorithm>
 #include <cctype>
@@ -61,6 +62,8 @@ namespace Arcane::Editor
             std::error_code fileEc;
             if (!entry.is_regular_file(fileEc) || fileEc)
                 continue;
+            if (Arcane::IsTransientSaveFile(entry.path()))
+                continue;   // a text save's temp/backup: never a source
             if (!MatchesAnyExtension(entry.path(), extensions))
                 continue;
 
