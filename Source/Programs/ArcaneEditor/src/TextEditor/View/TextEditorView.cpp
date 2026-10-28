@@ -7,6 +7,7 @@
 #include "Widgets/EditorFonts.hpp"
 
 #include <Arcane/Base/Log.hpp>
+#include <Arcane/Config/CVarRegistry.hpp>
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Core/Constant.hpp>
 
@@ -26,6 +27,8 @@ namespace Arcane::Editor
         constexpr float kHexBoxDigits = 2.6f;
         ARC_CONSTANT("UI: Ctrl+wheel zoom -- per-notch factor and the clamp of the per-document multiplier (spec s5.1)")
         constexpr float kZoomStep = 1.1f, kZoomMin = 0.5f, kZoomMax = 4.0f;
+        ARC_CONSTANT("UI: editor.text.fontSize's reflected Range (TextSettings.cpp), used only before the cvar is registered")
+        constexpr float kFontSizeMinFallback = 6.0f, kFontSizeMaxFallback = 72.0f;
         ARC_CONSTANT("UI timing: Dear ImGui InputText's caret blink -- period and visible part, seconds (imgui_widgets.cpp)")
         constexpr double kBlinkPeriod = 1.2, kBlinkOn = 0.8;
 
@@ -51,6 +54,25 @@ namespace Arcane::Editor
 
         Text::ByteOffset SelMin(const Text::Selection& s) { return std::min(s.anchor, s.head); }
         Text::ByteOffset SelMax(const Text::Selection& s) { return std::max(s.anchor, s.head); }
+    }
+
+    float EffectiveTextFontSize(float fontSize, float zoom)
+    {
+        // The reflected Range of editor.text.fontSize, read once from the registry
+        // (cached only once the cvar exists); the zoom multiplier keeps its own clamp.
+        static float s_min = 0.0f, s_max = 0.0f;
+        if (s_max <= 0.0f)
+        {
+            if (const auto d = CVarRegistry::Get().Describe("editor.text.fontSize");
+                d && d->min && d->max && d->min->type == CVarType::Float32 && d->max->type == CVarType::Float32)
+            {
+                s_min = d->min->AsFloat32();
+                s_max = d->max->AsFloat32();
+            }
+        }
+        const float lo = s_max > 0.0f ? s_min : kFontSizeMinFallback;
+        const float hi = s_max > 0.0f ? s_max : kFontSizeMaxFallback;
+        return std::clamp(fontSize * std::clamp(zoom, kZoomMin, kZoomMax), lo, hi);
     }
 
     TextEditorView::TextEditorView(TextModel& model) : m_model(&model) {}
@@ -111,7 +133,7 @@ namespace Arcane::Editor
         m_model->SyncDisplay();   // the display map follows the buffer (TE4-12: and the folds) before any row math
         const TextSettings& settings = Arcane::Settings<TextSettings>();
         ImGuiIO& io = ImGui::GetIO();
-        ImGui::PushFont(GetEditorFonts().text, settings.fontSize * m_zoom);   // null font = keep the current face (headless)
+        ImGui::PushFont(GetEditorFonts().text, EffectiveTextFontSize(settings.fontSize, m_zoom));   // null font = keep the current face (headless)
         const ImGuiWindowFlags flags = ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_NoMove
                                      | ImGuiWindowFlags_NoNavInputs | (io.KeyCtrl ? ImGuiWindowFlags_NoScrollWithMouse : 0);
         ImGui::BeginChild(strId, size, ImGuiChildFlags_None, flags);
@@ -130,21 +152,25 @@ namespace Arcane::Editor
         Geometry g;
         g.glyphs = &glyphs;
         g.tab = std::max<std::uint32_t>(1u, settings.tabSize);
-        m_layouts.Sync(m_model->buffer, m_glyphGeneration, g.tab);
-
-        const Text::Rope& rope = m_model->buffer.Text();
-        const std::uint32_t displayRows = m_model->display.DisplayRowCount();
-        g.lineH = ImGui::GetTextLineHeightWithSpacing();
-        g.gutterW = GutterWidth(rope.LineCount(), glyphs.DigitAdvance(), settings.lineNumbers);
-        const float widthGuess = static_cast<float>(rope.Summary().longestLineBytes) * glyphs.SpaceAdvance();
-        ImGui::Dummy(ImVec2(g.gutterW + std::max(m_maxLineWidth, widthGuess) + glyphs.SpaceAdvance() * 4.0f,
-                            static_cast<float>(displayRows) * g.lineH));
 
         const ImRect inner = window->InnerRect;
+        g.lineH = ImGui::GetTextLineHeightWithSpacing();
         g.clipMin = inner.Min;
         g.clipMax = inner.Max;
-        g.textOrigin = ImVec2(inner.Min.x + g.gutterW - ImGui::GetScrollX(), inner.Min.y - ImGui::GetScrollY());
-        g.rows = VisibleDisplayRows(ImGui::GetScrollY(), inner.GetHeight(), g.lineH, displayRows);
+        // Row geometry from the buffer as it is NOW. Run once for input (hit-testing
+        // a click, page size) and again after input, so the frame that edits draws
+        // from the edited rows and a layout cache that has replayed the edit.
+        const auto syncRows = [&]
+        {
+            m_model->SyncDisplay();
+            m_layouts.Sync(m_model->buffer, m_glyphGeneration, g.tab);
+            const std::uint32_t displayRows = m_model->display.DisplayRowCount();
+            g.gutterW = GutterWidth(m_model->buffer.Text().LineCount(), glyphs.DigitAdvance(), settings.lineNumbers);
+            g.textOrigin = ImVec2(inner.Min.x + g.gutterW - ImGui::GetScrollX(), inner.Min.y - ImGui::GetScrollY());
+            g.rows = VisibleDisplayRows(ImGui::GetScrollY(), inner.GetHeight(), g.lineH, displayRows);
+            return displayRows;
+        };
+        syncRows();
 
         ImGui::ItemAdd(inner, m_id);
         const bool hovered = ImGui::ItemHoverable(inner, m_id, ImGuiItemFlags_None);
@@ -168,6 +194,15 @@ namespace Arcane::Editor
             HandleKeyboard(g, readOnly);
         if (hovered && io.KeyCtrl && io.MouseWheel != 0.0f)
             SetZoom(m_zoom * (io.MouseWheel > 0.0f ? kZoomStep : 1.0f / kZoomStep));
+
+        // Fix round 1: input may have edited the buffer -- re-sync the display map,
+        // replay the edits into the layout cache and recompute the rows and the
+        // content size before the reveal and the draw read them.
+        const std::uint32_t displayRows = syncRows();
+        const Text::Rope& rope = m_model->buffer.Text();
+        const float widthGuess = static_cast<float>(rope.Summary().longestLineBytes) * glyphs.SpaceAdvance();
+        ImGui::Dummy(ImVec2(g.gutterW + std::max(m_maxLineWidth, widthGuess) + glyphs.SpaceAdvance() * 4.0f,
+                            static_cast<float>(displayRows) * g.lineH));
         ApplyPendingReveal(g);
         DrawRows(g, active);
 
@@ -414,7 +449,8 @@ namespace Arcane::Editor
                 while (runIndex + 1 < m_runs.size() && m_runs[runIndex + 1].byteStart <= byte) ++runIndex;
                 return m_runs[runIndex].byteStart <= byte ? m_runs[runIndex].color : textCol;
             };
-            std::string batch;
+            std::string& batch = m_batch;   // fix round 1: one buffer reused across rows and frames
+            batch.clear();
             float batchX = 0.0f;
             ImU32 batchCol = textCol;
             const auto flush = [&]

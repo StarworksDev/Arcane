@@ -18,6 +18,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -48,6 +49,10 @@ namespace Arcane::Editor
     // The EditContext every command of the view takes (CANON A7). Default:
     // DefaultEditContext (TE2-11); TE4-24 installs TextDocument::MakeEditContext.
     using EditContextProvider = std::function<Text::EditContext(TextModel&)>;
+
+    // The size a text view draws at: fontSize * zoom (the zoom kept to its own
+    // clamp), clamped to editor.text.fontSize's reflected Range.
+    [[nodiscard]] float EffectiveTextFontSize(float fontSize, float zoom);
 
     class TextEditorView
     {
@@ -109,6 +114,7 @@ namespace Arcane::Editor
         TextViewFacts   m_facts;
         std::optional<std::pair<Text::ByteOffset, bool>> m_pendingReveal;
         std::vector<ViewColorRun> m_runs;
+        std::string   m_batch;   // DrawRows' same-colour text batch, reused
         ImFont*       m_lastFont = nullptr;
         float         m_lastSize = 0.0f;
         std::uint64_t m_glyphGeneration = 0;

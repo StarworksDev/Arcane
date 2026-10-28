@@ -12,6 +12,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
+#include <algorithm>
 #include <functional>
 #include <set>
 #include <string>
@@ -312,4 +313,73 @@ TEST_CASE("text view: losing the keyboard turns the hook's command mode off and 
     CHECK_FALSE(view.KeyboardActive());
     CHECK_FALSE(hook.CommandMode());
     CHECK(hook.ImeAllowed());
+}
+
+TEST_CASE("text view: the frame that removes a line draws from the edited rows (fix round 1)", "[text-view]")
+{
+    ImGuiHarness h;
+    TextModel model(Rope::FromUtf8("a\nb"));
+    TextEditorView view(model);
+    view.Focus();
+    const auto draw = [&] { h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); }); };
+    ImGuiIO& io = ImGui::GetIO();
+    draw();
+    io.AddKeyEvent(ImGuiKey_DownArrow, true);
+    draw();
+    io.AddKeyEvent(ImGuiKey_DownArrow, false);
+    draw();
+    REQUIRE(model.selections.Primary().head == model.buffer.Text().LineStart(1));
+    REQUIRE(view.Facts().visibleRows == 2u);
+
+    io.AddKeyEvent(ImGuiKey_Backspace, true);
+    draw();                                                // the edit and the draw in ONE frame
+    CHECK(Text(model) == "ab");
+    CHECK(view.Facts().visibleRows == 1u);                 // not the pre-edit two rows
+    io.AddKeyEvent(ImGuiKey_Backspace, false);
+    draw();
+}
+
+TEST_CASE("text view: deleting a multi-line selection with the end of the file in view stays in range (fix round 1)", "[text-view]")
+{
+    ImGuiHarness h;
+    std::string ten;
+    for (int i = 0; i < 10; ++i) ten += "line " + std::to_string(i) + "\n";
+    TextModel model(Rope::FromUtf8(ten));
+    TextEditorView view(model);
+    std::uint32_t maxAsked = 0;
+    view.SetRowColorRuns([&](std::uint32_t row, std::vector<ViewColorRun>&)
+    {
+        maxAsked = std::max(maxAsked, row);
+        return false;
+    });
+    view.Focus();
+    const auto draw = [&] { h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); }); };
+    draw();
+    // Select from the start of row 2 to the end of the file (as Shift+Ctrl+End would), outside the measured frame.
+    {
+        Arcane::Text::TextCommands cmds(model.buffer, model.selections, DefaultEditContext(model));
+        const auto start = model.buffer.Text().LineStart(2);
+        cmds.SetSelections({ Arcane::Text::Selection{ 0, model.buffer.Text().Size(), start, std::nullopt } });
+    }
+    draw();
+    REQUIRE(view.Facts().visibleRows == 11u);              // the whole file and its empty last row are in view
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddKeyEvent(ImGuiKey_Delete, true);
+    maxAsked = 0;
+    draw();                                                // the delete and the draw in ONE frame
+    CHECK(Text(model) == "line 0\nline 1\n");
+    CHECK(view.Facts().visibleRows == model.buffer.Text().LineCount());
+    CHECK(maxAsked < model.buffer.Text().LineCount());     // no row past the new end was asked for
+    io.AddKeyEvent(ImGuiKey_Delete, false);
+    draw();
+}
+
+TEST_CASE("text view: the effective font size stays inside editor.text.fontSize's Range at any zoom (fix round 1)", "[text-view]")
+{
+    (void)Arcane::Settings<TextSettings>();               // the cvar (and its reflected Range) is registered
+    CHECK(EffectiveTextFontSize(60.0f, 4.0f) <= 72.0f);    // a large size at the maximum zoom
+    CHECK(EffectiveTextFontSize(60.0f, 100.0f) == 72.0f);
+    CHECK(EffectiveTextFontSize(6.0f, 0.5f) == 6.0f);      // and never below the minimum
+    CHECK(EffectiveTextFontSize(16.0f, 1.0f) == 16.0f);
 }
