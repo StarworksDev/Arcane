@@ -8,6 +8,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <RestartManager.h>
+#pragma comment(lib, "rstrtmgr.lib")   // RmStartSession / RmRegisterResources / RmGetList / RmEndSession
 
 #include <algorithm>
 #include <string_view>
@@ -18,6 +20,16 @@ namespace Arcane::Editor
     {
         // Every text-editor open shares all three ways (spec s5.3).
         constexpr DWORD kShareAll = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+
+        std::string WideToUtf8(const wchar_t* s)
+        {
+            const int n = ::WideCharToMultiByte(CP_UTF8, 0, s, -1, nullptr, 0, nullptr, nullptr);
+            if (n <= 1)
+                return {};
+            std::string out(static_cast<std::size_t>(n - 1), '\0');
+            ::WideCharToMultiByte(CP_UTF8, 0, s, -1, out.data(), n, nullptr, nullptr);
+            return out;
+        }
 
         struct Handle
         {
@@ -263,9 +275,43 @@ namespace Arcane::Editor
         return ToUInt64(info.nFileIndexHigh, info.nFileIndexLow);
     }
 
+    std::vector<FileHolder> ListFileHolders(const std::filesystem::path& file)
+    {
+        std::vector<FileHolder> out;
+        DWORD session = 0;
+        WCHAR key[CCH_RM_SESSION_KEY + 1] = {};
+        if (::RmStartSession(&session, 0, key) != ERROR_SUCCESS)
+            return out;
+        const std::wstring path = file.wstring();
+        LPCWSTR files[] = { path.c_str() };
+        if (::RmRegisterResources(session, 1, files, 0, nullptr, 0, nullptr) == ERROR_SUCCESS)
+        {
+            UINT needed = 0;
+            UINT count = 0;
+            DWORD reasons = 0;
+            std::vector<RM_PROCESS_INFO> infos;
+            DWORD rc = ::RmGetList(session, &needed, &count, nullptr, &reasons);
+            while (rc == ERROR_MORE_DATA)   // the list can grow between calls: ask again with the new size
+            {
+                infos.resize(needed);
+                count = needed;
+                rc = ::RmGetList(session, &needed, &count, infos.data(), &reasons);
+            }
+            if (rc == ERROR_SUCCESS)
+                for (UINT i = 0; i < count; ++i)
+                {
+                    const DWORD pid = infos[i].Process.dwProcessId;
+                    out.push_back(FileHolder{ static_cast<std::uint32_t>(pid), WideToUtf8(infos[i].strAppName),
+                                              pid == ::GetCurrentProcessId() });
+                }
+        }
+        ::RmEndSession(session);
+        return out;
+    }
+
     const SaveFileOps& RealSaveFileOps()
     {
-        static const SaveFileOps ops{ &RealReplace, &RealMove, nullptr };
+        static const SaveFileOps ops{ &RealReplace, &RealMove, &ListFileHolders };
         return ops;
     }
 
@@ -531,6 +577,11 @@ namespace Arcane::Editor
         return probe.is_open();
     }
 
+    std::vector<FileHolder> ListFileHolders(const std::filesystem::path&)
+    {
+        return {};   // Windows-first: POSIX holder detection (e.g. /proc/*/fd, lsof) is an owed follow-up
+    }
+
     SaveOutcome SaveFileBytes(const SaveRequest& req, const SaveFileOps&)
     {
         SaveOutcome out;
@@ -593,6 +644,13 @@ namespace Arcane::Editor
         {
             std::filesystem::remove(out.tempPath, ec);
             return finish(SaveStatus::WriteFailed);
+        }
+        if (before.exists)   // keep the target's mode (0600 stays 0600, +x survives) across the rename
+        {
+            std::error_code permEc;
+            const std::filesystem::perms mode = std::filesystem::status(req.target, permEc).permissions();
+            if (!permEc)
+                std::filesystem::permissions(out.tempPath, mode, std::filesystem::perm_options::replace, permEc);
         }
         std::filesystem::rename(out.tempPath, req.target, ec);
         if (ec)

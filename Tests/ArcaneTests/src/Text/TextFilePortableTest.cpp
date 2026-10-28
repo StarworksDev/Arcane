@@ -96,9 +96,22 @@ TEST_CASE("text save (portable): create, replace, read-only refused, confirmed r
     CHECK(ReadFileShared(p, 1024).bytes == "first\n");
     CHECK(created.written.valid);
     CHECK(created.written.hash == HashBytes("first\n"));
+    CHECK(SameStamp(FileStamp{ true, created.written.size, created.written.mtime, 0 }, StatFile(p)));
 
-    CHECK(SaveFileBytes({ p, "second\n" }).status == SaveStatus::Saved);
+    // A replace keeps the permission bits (POSIX modes are meaningless on Windows).
+#ifndef _WIN32
+    std::filesystem::permissions(p, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write |
+                                    std::filesystem::perms::owner_exec, std::filesystem::perm_options::replace);
+#endif
+    const SaveOutcome replaced = SaveFileBytes({ p, "second\n" });
+    CHECK(replaced.status == SaveStatus::Saved);
     CHECK(ReadFileShared(p, 1024).bytes == "second\n");
+    CHECK(SameStamp(FileStamp{ true, replaced.written.size, replaced.written.mtime, 0 }, StatFile(p)));
+#ifndef _WIN32
+    CHECK(std::filesystem::status(p).permissions() == (std::filesystem::perms::owner_read |
+                                                       std::filesystem::perms::owner_write |
+                                                       std::filesystem::perms::owner_exec));
+#endif
 
     std::filesystem::permissions(p, std::filesystem::perms::owner_write | std::filesystem::perms::group_write |
                                     std::filesystem::perms::others_write, std::filesystem::perm_options::remove);
@@ -107,7 +120,9 @@ TEST_CASE("text save (portable): create, replace, read-only refused, confirmed r
     CHECK(SaveFileBytes({ p, "mine\n", SaveMode::RemoveReadOnlyThenAtomic }).status == SaveStatus::Saved);
     CHECK(ReadFileShared(p, 1024).bytes == "mine\n");
 
-    CHECK(SaveFileBytes({ p, "in place\n", SaveMode::OverwriteInPlace }).status == SaveStatus::Saved);
+    const SaveOutcome inPlace = SaveFileBytes({ p, "in place\n", SaveMode::OverwriteInPlace });
+    CHECK(inPlace.status == SaveStatus::Saved);
+    CHECK(SameStamp(FileStamp{ true, inPlace.written.size, inPlace.written.mtime, 0 }, StatFile(p)));
     CHECK(ReadFileShared(p, 1024).bytes == "in place\n");
     for (const auto& e : std::filesystem::directory_iterator(s.dir))
         CHECK(e.path().filename() == "notes.md");   // no temp left behind

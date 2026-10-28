@@ -947,6 +947,49 @@ project "arcbuild-process-fixture"
 end   -- arcbuild-process-fixture: Windows target only (Task 6)
 
 -- ============================================================================
+-- text-file-holder-fixture (text editor TE2-7): holds one file open with a
+-- chosen access/share mode until stdin closes, so TextFileHoldersTest.cpp
+-- proves the save's sharing-violation, overwrite-in-place and Restart Manager
+-- paths against a REAL second process. Plain Win32, Windows target only (the
+-- same gate and reason as arcbuild-process-fixture above).
+-- ============================================================================
+if os.target() == "windows" then
+group "Tests/Fixtures"
+project "text-file-holder-fixture"
+    location "Tests/Fixtures/text-file-holder-fixture"
+    kind "ConsoleApp"
+    language "C++"
+    cppdialect "C++23"
+    staticruntime "off"
+
+    targetdir ("Binaries/" .. outputdir .. "/%{prj.name}")
+    objdir ("Intermediate/Build/" .. outputdir .. "/%{prj.name}")
+
+    files {
+        "%{prj.location}/FileHolderMain.cpp",
+    }
+
+    filter "system:windows"
+        systemversion "latest"
+        buildoptions { "/Zc:__cplusplus" }
+
+    filter "configurations:Debug"
+        runtime "Debug"
+        symbols "on"
+
+    filter "configurations:Release"
+        runtime "Release"
+        optimize "speed"
+        symbols "on"
+
+    filter "configurations:Dist"
+        runtime "Release"
+        optimize "speed"
+        symbols "off"
+    filter {}
+end   -- text-file-holder-fixture: Windows target only
+
+-- ============================================================================
 -- death-fixture: a tiny console app that installs Diagnostics and dies on
 -- request (crash window plan 1, task 6), so the crash path (task 5) is
 -- proven as a REAL process through HostWitness (CrashPathTest.cpp's
@@ -2121,7 +2164,7 @@ project "ArcaneTests"
     -- The digest-gate fixture DLLs and their child exe (Plan B Task 2).
     dependson { "AbiDigestBits64", "AbiDigestStale", "AbiDigestOldEpoch", "AbiDigestNoExport", "AbiDigestChild" }
     if os.target() == "windows" then
-        dependson { "arcbuild-process-fixture", "ArcaneCrashReporter" }
+        dependson { "arcbuild-process-fixture", "ArcaneCrashReporter", "text-file-holder-fixture" }
     end
 
     -- The test exe loads ArcaneClient.dll from its own directory.

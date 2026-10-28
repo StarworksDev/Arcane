@@ -103,4 +103,10 @@ namespace Arcane::Editor
     // True when a GENERIC_WRITE open sharing all three ways succeeds: every current
     // holder allows write sharing, so "Overwrite in place" can be offered.
     [[nodiscard]] bool ProbeWriteShared(const std::filesystem::path& file);
+
+    // The processes the Windows Restart Manager says hold `file` open (spec
+    // s5.3: a replace would orphan a writer). Empty when none, or when the
+    // Restart Manager cannot answer. This process is included and marked
+    // (`thisProcess`); SaveFileBytes drops it before deciding (finding 2.7).
+    [[nodiscard]] std::vector<FileHolder> ListFileHolders(const std::filesystem::path& file);
 }
