@@ -61,3 +61,16 @@ TEST_CASE("text settings: the published undo values reach the buffer's policy", 
     CHECK(p.groupMs == 50u);
     CHECK(p.memoryBytes == std::uint64_t(2) * 1024 * 1024);
 }
+
+TEST_CASE("text settings: defaultLineEnding is LF, per project, and reaches DecodeOptions", "[sweep][text-settings]")
+{
+    CHECK(Editor::TextSettings{}.defaultLineEnding == Editor::TextLineEnding::LF);
+    Test::RequireDefault("editor.text.defaultLineEnding", CVarValue::Enum(0));
+    RequireMeta("editor.text.defaultLineEnding", SettingScope::PreferencesProject, false);
+    CHECK(Editor::ToDecodeOptions(Editor::TextSettings{}).defaultEol == Text::Eol::LF);
+    Test::ScopedCodeLayer layer;
+    CVarRegistry& reg = CVarRegistry::Get();
+    REQUIRE(reg.Set(reg.Find("editor.text.defaultLineEnding"), CVarValue::Enum(1), SetBy::Code) == SetResult::Applied);
+    reg.PublishImmediate();
+    CHECK(Editor::ToDecodeOptions(Settings<Editor::TextSettings>()).defaultEol == Text::Eol::CRLF);
+}

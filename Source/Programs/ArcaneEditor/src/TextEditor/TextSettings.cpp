@@ -21,6 +21,12 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(Keywords, "undo history limit budget megabytes memory cap")
             ARC_REFLECT_ATTR(Tooltip, "Megabytes of undo history each text document keeps. When it fills, the oldest "
                                       "steps are dropped first.")
+        ARC_REFLECT_FIELD(TextSettings, defaultLineEnding)
+            ARC_REFLECT_ATTR(DisplayName, "Default line ending") ARC_REFLECT_ATTR(Category, "Files")
+            ARC_REFLECT_ATTR(Scope, SettingScope::PreferencesProject)
+            ARC_REFLECT_ATTR(Keywords, "eol crlf lf newline line endings windows unix")
+            ARC_REFLECT_ATTR(Tooltip, "The line ending used by a file that has none yet (a new or one-line file). Files "
+                                      "that already have line endings keep them, line by line.")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);

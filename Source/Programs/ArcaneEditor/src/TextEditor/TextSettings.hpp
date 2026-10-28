@@ -12,16 +12,29 @@
 //   - Editor-audience settings are declared in ArcaneEditor (settings spec s3.2);
 //   - the core stays registry-free.
 
+#include <Arcane/Text/Core/FileCodec.hpp>
 #include <Arcane/Text/Core/TextBuffer.hpp>
+
+#include <Arcane/Reflection.hpp>
 
 #include <cstdint>
 
 namespace Arcane::Editor
 {
+    // The line ending a file with no line break takes (spec s3.5, s8). A
+    // settings-local enum: the core's Text::Eol carries no reflection.
+    enum class TextLineEnding : std::uint8_t { LF = 0, CRLF = 1 };
+
+    ARC_REFLECT_ENUM(TextLineEnding)
+        ARC_REFLECT_ENUM_VALUE(TextLineEnding, LF)
+        ARC_REFLECT_ENUM_VALUE(TextLineEnding, CRLF)
+    ARC_END_REFLECT_ENUM()
+
     struct TextSettings
     {
         std::uint32_t undoGroupMs = 300;   // typing within this window joins the previous undo step
         std::uint32_t undoMemoryMB = 64;   // undo history kept per document; oldest steps drop first
+        TextLineEnding defaultLineEnding = TextLineEnding::LF;   // per project: a project may standardise on CRLF
     };
 
     [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept
@@ -30,5 +43,14 @@ namespace Arcane::Editor
         p.groupMs = s.undoGroupMs;
         p.memoryBytes = std::uint64_t(s.undoMemoryMB) * 1024u * 1024u;
         return p;
+    }
+
+    [[nodiscard]] inline Text::Eol ToEol(TextLineEnding e) noexcept { return e == TextLineEnding::CRLF ? Text::Eol::CRLF : Text::Eol::LF; }
+
+    [[nodiscard]] inline Text::DecodeOptions ToDecodeOptions(const TextSettings& s) noexcept
+    {
+        Text::DecodeOptions o;
+        o.defaultEol = ToEol(s.defaultLineEnding);
+        return o;
     }
 }
