@@ -105,3 +105,19 @@ TEST_CASE("text settings: indentation defaults, scopes, and ApplyEditSettings", 
     CHECK_FALSE(mapped.insertSpaces);
     CHECK_FALSE(mapped.autoIndent);
 }
+
+TEST_CASE("text settings: maxCursors is 10000, Dev, and reaches the edit context", "[sweep][text-settings]")
+{
+    CHECK(Editor::TextSettings{}.maxCursors == 10000u);
+    CHECK(Text::EditContext{}.maxCursors == Editor::TextSettings{}.maxCursors);
+    Test::SkipIfCompiledOut("editor.text.maxCursors");   // Dev: compiled out of Dist
+    Test::RequireDefault("editor.text.maxCursors", CVarValue::UInt32(10000u));
+    RequireMeta("editor.text.maxCursors", SettingScope::PreferencesMachine, true);
+    Test::ScopedCodeLayer layer;
+    CVarRegistry& reg = CVarRegistry::Get();
+    REQUIRE(reg.Set(reg.Find("editor.text.maxCursors"), CVarValue::UInt32(50u), SetBy::Code) == SetResult::Applied);
+    reg.PublishImmediate();
+    Text::EditContext ctx;
+    Editor::ApplyEditSettings(Settings<Editor::TextSettings>(), ctx);
+    CHECK(ctx.maxCursors == 50u);
+}

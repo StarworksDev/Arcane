@@ -209,6 +209,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `editor.text.undoGroupMs`, `editor.text.undoMemoryMB` | the text editor's settings (text-editor spec s8), declared by `TextSettings` | text-editor plan TE1-9 |
 | (none) | `editor.text.defaultLineEnding` | the line-ending default spec s8 lets a project override (not in s8's list by name) | text-editor plan TE1-11 |
 | (none) | `editor.text.tabSize`, `editor.text.insertSpaces`, `editor.text.autoIndent` | the text editor's indentation settings (text-editor spec s6.4, s8) | text-editor plan TE1-15 |
+| (none) | `editor.text.maxCursors` | the s3.2 cursor-count confirmation (text-editor spec s8) | text-editor plan TE1-17 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1632,6 +1633,7 @@ Tunables inside the stores that are not already listed under the viewport and la
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | tab width / indent unit | 4 columns | SETTING | editor.text.tabSize | TextSettings | Editor | Pref-P | Live | 1..16 | N | spec s6.4, s8: editor-wide (vim too); a project may override indentation (TE1-15) |
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | indent with spaces | true | SETTING | editor.text.insertSpaces | TextSettings | Editor | Pref-P | Live | — | N | spec s6.4, s8: editor-wide; per project (TE1-15) |
 | Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | keep indentation on Enter | true | SETTING | editor.text.autoIndent | TextSettings | Editor | Pref-M | Live | — | N | spec s8 (TE1-15) |
+| Source/Editor/ArcaneText/src/Arcane/Text/Core/TextCommands.hpp (EditContext) | cursor-count confirmation threshold | 10000 | SETTING | editor.text.maxCursors | TextSettings | Editor Dev | Pref-M | Live | 2..1000000 | N | spec s3.2, s8: above it, cursor-making commands ask first; a limit, so Dev (TE1-17) |
 
 ### Existing cvars (e)
 

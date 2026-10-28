@@ -39,6 +39,7 @@ namespace Arcane::Editor
         std::uint32_t tabSize = 4;    // per project: a tab's width and the indent unit's (spec s6.4: editor-wide, vim too)
         bool insertSpaces = true;     // per project: indent with spaces (true) or tab characters
         bool autoIndent = true;       // Enter keeps the current row's indentation
+        std::uint32_t maxCursors = 10000;   // more cursors than this asks first (spec s3.2)
     };
 
     [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept
@@ -66,5 +67,6 @@ namespace Arcane::Editor
         ctx.tabSize = s.tabSize;
         ctx.insertSpaces = s.insertSpaces;
         ctx.autoIndent = s.autoIndent;
+        ctx.maxCursors = s.maxCursors;
     }
 }

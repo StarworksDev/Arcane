@@ -707,4 +707,215 @@ namespace Arcane::Text
             return SelectionEdit{ { { s.head, to }, {} }, 0, 0 };
         });
     }
+
+    bool TextCommands::ConfirmCursorCount(std::size_t requested) const
+    {
+        if (requested <= m_ctx.maxCursors) return true;
+        return m_ctx.confirmCursors ? m_ctx.confirmCursors(requested) : false;
+    }
+
+    std::optional<ByteOffset> TextCommands::FindForward(const Rope& text, std::string_view needle, ByteOffset from)
+    {
+        if (needle.empty() || from >= text.Size()) return std::nullopt;
+        std::string window;   // the searched tail plus the next chunk, so a match can straddle chunks
+        ByteOffset windowStart = from;
+        std::optional<ByteOffset> found;
+        text.ForEachChunkWhile({ from, text.Size() }, [&](std::string_view chunk) {
+            window.append(chunk);
+            const std::size_t at = window.find(needle);
+            if (at != std::string::npos)
+            {
+                found = windowStart + at;
+                return false;
+            }
+            const std::size_t keepFrom = window.size() + 1 >= needle.size() ? window.size() + 1 - needle.size() : 0;
+            window.erase(0, keepFrom);
+            windowStart += keepFrom;
+            return true;
+        });
+        return found;
+    }
+
+    std::vector<ByteOffset> TextCommands::FindAll(const Rope& text, std::string_view needle)
+    {
+        std::vector<ByteOffset> hits;
+        if (needle.empty()) return hits;
+        std::string window;
+        ByteOffset windowStart = 0;
+        std::size_t searchFrom = 0;   // matches never overlap
+        text.ForEachChunk({ 0, text.Size() }, [&](std::string_view chunk) {
+            window.append(chunk);
+            for (std::size_t at; (at = window.find(needle, searchFrom)) != std::string::npos;)
+            {
+                hits.push_back(windowStart + at);
+                searchFrom = at + needle.size();
+            }
+            // Positions before max(searchFrom, the last needle-1 bytes) can never start a match now.
+            const std::size_t tailStart = window.size() + 1 >= needle.size() ? window.size() + 1 - needle.size() : 0;
+            const std::size_t cut = std::max(searchFrom, tailStart);
+            window.erase(0, cut);
+            windowStart += cut;
+            searchFrom = 0;
+        });
+        return hits;
+    }
+
+    std::optional<ByteRange> TextCommands::WordRangeAt(ByteOffset offset) const
+    {
+        const Rope& t = m_buffer.Text();
+        // Step by grapheme cluster, classify by its first code point (as the word motions do, spec s5.1).
+        const auto wordAt = [&](ByteOffset at) {
+            const Utf8::Unit u = UnitAt(t, at);
+            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars) == CharClass::Word, NextGraphemeBoundary(t, at) };
+        };
+        const auto wordBefore = [&](ByteOffset at) {
+            const ByteOffset start = PrevGraphemeBoundary(t, at);
+            const Utf8::Unit u = UnitAt(t, start);
+            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars) == CharClass::Word, start };
+        };
+        const bool here = offset < t.Size() && wordAt(offset).first;
+        const bool before = offset > 0 && wordBefore(offset).first;
+        if (!here && !before) return std::nullopt;
+        ByteOffset begin = offset, end = offset;
+        while (begin > 0)
+        {
+            const auto [w, start] = wordBefore(begin);
+            if (!w) break;
+            begin = start;
+        }
+        while (end < t.Size())
+        {
+            const auto [w, next] = wordAt(end);
+            if (!w) break;
+            end = next;
+        }
+        return ByteRange{ begin, end };
+    }
+
+    bool TextCommands::AddNextMatch()
+    {
+        const Rope& t = m_buffer.Text();
+        m_buffer.BreakUndoGroup();
+        const Selection primary = m_sels.Primary();
+        if (primary.Empty())
+        {
+            bool any = false;   // first press: every cursor selects its word (Sublime)
+            m_sels.MoveWith([&](Selection& s) {
+                if (!s.Empty()) return;
+                if (const std::optional<ByteRange> w = WordRangeAt(s.head))
+                {
+                    s.anchor = w->begin;
+                    s.head = w->end;
+                    s.goalColumn.reset();
+                    any = true;
+                }
+            });
+            return any;
+        }
+        const std::string needle = t.Substr(primary.Range());
+        const auto overlapsSelection = [&](ByteRange r) {
+            const auto all = m_sels.All();
+            return std::any_of(all.begin(), all.end(), [&](const Selection& s) { return s.Start() < r.end && r.begin < s.End(); });
+        };
+        const auto tryFrom = [&](ByteOffset from, ByteOffset limit) -> std::optional<ByteRange> {
+            for (std::optional<ByteOffset> hit = FindForward(t, needle, from); hit && *hit < limit; hit = FindForward(t, needle, *hit + 1))
+            {
+                const ByteRange r{ *hit, *hit + needle.size() };
+                if (!overlapsSelection(r)) return r;
+            }
+            return std::nullopt;
+        };
+        std::optional<ByteRange> next = tryFrom(primary.End(), t.Size() + 1);
+        if (!next) next = tryFrom(0, primary.Start());   // wrap
+        if (!next || !ConfirmCursorCount(m_sels.Size() + 1)) return false;
+        m_sels.Add(next->begin, next->end);
+        return true;
+    }
+
+    bool TextCommands::SelectAllMatches()
+    {
+        const Rope& t = m_buffer.Text();
+        const Selection primary = m_sels.Primary();
+        ByteRange range = primary.Range();
+        if (primary.Empty())
+        {
+            const std::optional<ByteRange> w = WordRangeAt(primary.head);
+            if (!w) return false;
+            range = *w;
+        }
+        const std::string needle = t.Substr(range);
+        const std::vector<ByteOffset> hits = FindAll(t, needle);
+        if (hits.empty() || !ConfirmCursorCount(hits.size())) return false;
+        m_buffer.BreakUndoGroup();
+        std::vector<Selection> sels;
+        sels.reserve(hits.size());
+        for (const ByteOffset h : hits) sels.push_back({ m_sels.AllocateId(), h, h + needle.size(), std::nullopt });
+        for (Selection& s : sels)
+            if (s.Start() == range.begin) s.id = m_sels.AllocateId();   // the old primary's match stays primary
+        m_sels.Replace(std::move(sels));
+        return true;
+    }
+
+    bool TextCommands::SplitSelectionIntoLines()
+    {
+        const Rope& t = m_buffer.Text();
+        std::vector<Selection> out;
+        bool split = false;
+        for (const Selection& s : m_sels.All())
+        {
+            const Point a = t.OffsetToPoint(s.Start());
+            const Point b = t.OffsetToPoint(s.End());
+            if (s.Empty() || a.row == b.row)
+            {
+                out.push_back(s);
+                continue;
+            }
+            split = true;
+            for (std::uint32_t row = a.row; row <= b.row; ++row)
+            {
+                const ByteOffset begin = row == a.row ? s.Start() : t.LineStart(row);
+                const ByteOffset end = row == b.row ? s.End() : t.LineEnd(row);
+                if (row == b.row && b.col == 0) break;   // a selection ending at a row start does not take that row
+                out.push_back({ m_sels.AllocateId(), begin, end, std::nullopt });
+            }
+        }
+        if (!split || !ConfirmCursorCount(out.size())) return false;
+        m_buffer.BreakUndoGroup();
+        m_sels.Replace(std::move(out));
+        return true;
+    }
+
+    bool TextCommands::AddCursorAbove() { return AddCursorVertical(-1); }
+    bool TextCommands::AddCursorBelow() { return AddCursorVertical(1); }
+
+    bool TextCommands::AddCursorVertical(int direction)
+    {
+        const Rope& t = m_buffer.Text();
+        const auto all = m_sels.All();
+        const Selection edge = direction > 0 ? all.back() : all.front();
+        const std::uint32_t headRow = t.OffsetToPoint(edge.head).row;
+        const std::uint32_t anchorRow = t.OffsetToPoint(edge.anchor).row;
+        const std::uint32_t edgeRow = direction > 0 ? std::max(headRow, anchorRow) : std::min(headRow, anchorRow);
+        const DisplayMap* dm = m_ctx.display;
+        const std::int64_t from = dm ? dm->BufferRowToDisplay(edgeRow) : edgeRow;
+        const std::int64_t last = static_cast<std::int64_t>(dm ? dm->DisplayRowCount() : t.LineCount()) - 1;
+        const std::int64_t to = from + direction;
+        if (to < 0 || to > last) return false;
+        if (!ConfirmCursorCount(m_sels.Size() + 1)) return false;
+        const auto row = static_cast<std::uint32_t>(dm ? dm->DisplayRowToBuffer(static_cast<std::uint32_t>(to)) : to);
+        const ColumnModel& cm = Columns();
+        const std::uint32_t headCol = edge.goalColumn.value_or(cm.ColumnOf(t, edge.head));
+        const ByteOffset head = cm.OffsetAtColumn(t, row, headCol);
+        const ByteOffset anchor = edge.Empty() ? head : cm.OffsetAtColumn(t, row, cm.ColumnOf(t, edge.anchor));
+        m_buffer.BreakUndoGroup();
+        m_sels.Add(anchor, head, headCol);
+        return true;
+    }
+
+    void TextCommands::SingleSelection()
+    {
+        m_buffer.BreakUndoGroup();
+        const Selection primary = m_sels.Primary();
+        m_sels.Replace({ primary });
+    }
 }

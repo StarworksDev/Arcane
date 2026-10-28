@@ -43,6 +43,12 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(DisplayName, "Auto indent") ARC_REFLECT_ATTR(Category, "Indentation")
             ARC_REFLECT_ATTR(Keywords, "enter newline keep indentation autoindent")
             ARC_REFLECT_ATTR(Tooltip, "Enter starts the new line with the current line's indentation.")
+        ARC_REFLECT_FIELD(TextSettings, maxCursors)
+            ARC_REFLECT_ATTR(DisplayName, "Cursor limit") ARC_REFLECT_ATTR(Category, "Multiple cursors")
+            ARC_REFLECT_ATTR(Range, 2.0, 1000000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "multi cursor selections limit select all matches split lines confirm")
+            ARC_REFLECT_ATTR(Tooltip, "A command that would create more cursors than this (select all matches, split "
+                                      "into lines, find matches to cursors) asks before doing it.")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);

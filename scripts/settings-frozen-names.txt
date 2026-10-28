@@ -331,6 +331,7 @@ editor.sprite.ppuMin
 editor.text.autoIndent
 editor.text.defaultLineEnding
 editor.text.insertSpaces
+editor.text.maxCursors
 editor.text.tabSize
 editor.text.undoGroupMs
 editor.text.undoMemoryMB

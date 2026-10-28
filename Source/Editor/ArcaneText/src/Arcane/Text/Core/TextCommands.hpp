@@ -77,6 +77,8 @@ namespace Arcane::Text
         WordChars wordChars;                    // grammar-derived from TE3
         const DisplayMap* display = nullptr;    // the view's fold layer; null = every row visible
         const ColumnModel* columns = nullptr;   // the view's column metric; null = GraphemeColumnModel(tabSize)
+        std::uint32_t maxCursors = 10000;                     // editor.text.maxCursors
+        std::function<bool(std::size_t requested)> confirmCursors;   // asked above maxCursors; null = refuse (spec s3.2)
     };
 
     class ARC_TEXT_API TextCommands
@@ -150,6 +152,20 @@ namespace Arcane::Text
         void DeleteWordBack();
         void DeleteWordForward();
 
+        // ---- multi-cursor (spec s7; vim gb reuses AddNextMatch, s6.2) ----
+        bool AddNextMatch();             // Ctrl+D
+        bool SelectAllMatches();         // Alt+F3
+        bool SplitSelectionIntoLines();  // Ctrl+Shift+L
+        bool AddCursorAbove();           // Ctrl+Alt+Up
+        bool AddCursorBelow();           // Ctrl+Alt+Down
+        void SingleSelection();          // keep the primary only
+
+        [[nodiscard]] std::optional<ByteRange> WordRangeAt(ByteOffset offset) const;   // the word containing or ending at offset
+        [[nodiscard]] bool ConfirmCursorCount(std::size_t requested) const;            // the s3.2 maxCursors gate
+        // Plain, case-sensitive search; TE4's TextSearch adds regex, case and whole word.
+        [[nodiscard]] static std::optional<ByteOffset> FindForward(const Rope& text, std::string_view needle, ByteOffset from);
+        [[nodiscard]] static std::vector<ByteOffset> FindAll(const Rope& text, std::string_view needle);   // non-overlapping
+
         // ---- pure motion helpers (vim motions reuse them, spec s6.2) ----
         [[nodiscard]] ByteOffset WordLeftFrom(ByteOffset offset) const;
         [[nodiscard]] ByteOffset WordRightFrom(ByteOffset offset) const;
@@ -166,6 +182,8 @@ namespace Arcane::Text
         [[nodiscard]] static std::string NormalizeNewlines(std::string_view text);
 
     private:
+        bool AddCursorVertical(int direction);
+
         // target(const Selection&) -> std::pair<ByteOffset, std::optional<std::uint32_t>> (new head, goal).
         template <class F>
         void Move(bool extend, F&& target)
