@@ -3,6 +3,7 @@
 #include <Arcane/Base/Diagnostics.hpp>   // RequestCleanExit -- the session-end route (crash window plan 1, task 9)
 #include <Arcane/Base/Log.hpp>
 #include <Arcane/Platform/Platform.hpp>
+#include <Arcane/Platform/WindowsMessageHooks.hpp>   // the chain SessionEndHook runs (text editor spec s5.5)
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_dialog.h>
@@ -76,7 +77,11 @@ namespace Arcane
                 if (msg->message == WM_ENDSESSION && msg->wParam == TRUE)
                     Arcane::Diagnostics::RequestCleanExit();
             }
-            return true;   // never swallow a message
+            // THE CHAIN (text editor spec s5.5): SDL's hook slot is single and
+            // process-wide, so every other consumer registers through
+            // AddWindowsMessageHook and runs here, after the session-end check.
+            // Its answer is ours: a hook that swallows (false) stops the message.
+            return msg ? Arcane::RunWindowsMessageHooks(msg) : true;
         }
 
         // ONCE PER PROCESS, not per window: SDL's hook slot is process-wide
