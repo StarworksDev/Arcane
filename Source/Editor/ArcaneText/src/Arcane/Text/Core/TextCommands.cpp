@@ -1172,4 +1172,84 @@ namespace Arcane::Text
         // A cursor at the join stays before the space; a selection grows over the joined rows.
         EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
     }
+
+    bool TextCommands::ToggleLineComment()
+    {
+        const std::string& token = m_ctx.comment.line;
+        if (token.empty())
+            return !m_ctx.comment.blockBegin.empty() && !m_ctx.comment.blockEnd.empty() && ToggleBlockComment();
+        const Rope& t = m_buffer.Text();
+        std::vector<std::uint32_t> rows;
+        for (const RowSpan& b : MergedRows(t, m_sels.All(), false))
+            for (std::uint32_t r = b.first; r <= b.last; ++r) rows.push_back(r);
+
+        std::size_t minIndent = std::string::npos;
+        bool allCommented = true;
+        bool any = false;
+        for (const std::uint32_t r : rows)
+        {
+            const std::string line = LineText(t, r);
+            const std::size_t ws = LeadingWhitespace(line);
+            if (ws == line.size()) continue;   // blank rows neither decide nor change
+            any = true;
+            minIndent = std::min(minIndent, ws);
+            if (line.compare(ws, token.size(), token) != 0) allCommented = false;
+        }
+        if (!any) return false;
+
+        std::vector<EditOp> ops;
+        for (const std::uint32_t r : rows)
+        {
+            const std::string line = LineText(t, r);
+            const std::size_t ws = LeadingWhitespace(line);
+            if (ws == line.size()) continue;
+            const ByteOffset start = t.LineStart(r);
+            if (allCommented)
+            {
+                std::size_t end = ws + token.size();
+                if (end < line.size() && line[end] == ' ') ++end;
+                ops.push_back({ { start + ws, start + end }, {} });
+            }
+            else
+            {
+                ops.push_back({ { start + minIndent, start + minIndent }, token + " " });
+            }
+        }
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Right, Bias::Left, Bias::Right);
+        return true;
+    }
+
+    bool TextCommands::ToggleBlockComment()
+    {
+        const std::string& open = m_ctx.comment.blockBegin;
+        const std::string& close = m_ctx.comment.blockEnd;
+        if (open.empty() || close.empty()) return !m_ctx.comment.line.empty() && ToggleLineComment();
+        const Rope& t = m_buffer.Text();
+        EditEach(TransactionKind::Other, [&](const Selection& s) -> std::optional<SelectionEdit> {
+            if (s.Empty())
+            {
+                return SelectionEdit{ { s.Range(), open + close }, open.size(), open.size() };
+            }
+            const std::string inner = t.Substr(s.Range());
+            const std::size_t lead = inner.find_first_not_of(" \t\n");
+            const std::size_t trail = inner.find_last_not_of(" \t\n");
+            std::string text;
+            if (lead != std::string::npos && trail + 1 >= lead + open.size() + close.size()
+                && inner.compare(lead, open.size(), open) == 0 && inner.compare(trail + 1 - close.size(), close.size(), close) == 0)
+            {
+                std::size_t b = lead + open.size();
+                if (b < inner.size() && inner[b] == ' ') ++b;
+                std::size_t e = trail + 1 - close.size();
+                if (e > b && inner[e - 1] == ' ') --e;
+                text = inner.substr(0, lead) + inner.substr(b, e - b) + inner.substr(trail + 1);
+            }
+            else
+            {
+                text = open + inner + close;
+            }
+            const ByteOffset n = text.size();
+            return SelectionEdit{ { s.Range(), text }, s.Reversed() ? n : 0, s.Reversed() ? 0 : n };
+        });
+        return true;
+    }
 }

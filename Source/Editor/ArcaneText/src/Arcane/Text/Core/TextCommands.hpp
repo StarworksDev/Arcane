@@ -67,6 +67,14 @@ namespace Arcane::Text
     enum class CharClass : std::uint8_t { Whitespace, Newline, Word, Punctuation };
     [[nodiscard]] ARC_TEXT_API CharClass ClassifyChar(char32_t cp, bool valid, const WordChars& words) noexcept;   // an invalid byte is Punctuation
 
+    // A grammar's comment tokens (.arcsyntax "comment", TE3). Empty = the language has none.
+    struct CommentTokens
+    {
+        std::string line;         // "//", "#", "--"
+        std::string blockBegin;   // "/*"
+        std::string blockEnd;     // "*/"
+    };
+
     // What the commands read. The editor fills it from TextSettings
     // (Editor::ApplyEditSettings) and, from TE3, from the grammar.
     struct EditContext
@@ -79,6 +87,7 @@ namespace Arcane::Text
         const ColumnModel* columns = nullptr;   // the view's column metric; null = GraphemeColumnModel(tabSize)
         std::uint32_t maxCursors = 10000;                     // editor.text.maxCursors
         std::function<bool(std::size_t requested)> confirmCursors;   // asked above maxCursors; null = refuse (spec s3.2)
+        CommentTokens comment;   // grammar-derived (TE3)
     };
 
     class ARC_TEXT_API TextCommands
@@ -167,6 +176,10 @@ namespace Arcane::Text
         bool MoveLinesUp();      // Alt+Up
         bool MoveLinesDown();    // Alt+Down
         void JoinLines();        // Ctrl+J
+
+        // ---- comments (spec s7; vim gc reuses ToggleLineComment, s6.3) ----
+        bool ToggleLineComment();    // Ctrl+/
+        bool ToggleBlockComment();   // Ctrl+Shift+/
 
         [[nodiscard]] std::optional<ByteRange> WordRangeAt(ByteOffset offset) const;   // the word containing or ending at offset
         [[nodiscard]] bool ConfirmCursorCount(std::size_t requested) const;            // the s3.2 maxCursors gate
