@@ -85,3 +85,30 @@ TEST_CASE("text file io (portable): read, range, limit, stat, missing, canonical
     REQUIRE(canon.has_value());
     CHECK(CanonicalFilePath(s.dir / "." / "notes.txt") == canon);
 }
+
+TEST_CASE("text save (portable): create, replace, read-only refused, confirmed removal, in place", "[text-io]")
+{
+    const PortableScratch s("arcane-te2-portable-save");
+    const std::filesystem::path p = s.dir / "notes.md";
+
+    const SaveOutcome created = SaveFileBytes({ p, "first\n" });
+    CHECK(created.status == SaveStatus::Saved);
+    CHECK(ReadFileShared(p, 1024).bytes == "first\n");
+    CHECK(created.written.valid);
+    CHECK(created.written.hash == HashBytes("first\n"));
+
+    CHECK(SaveFileBytes({ p, "second\n" }).status == SaveStatus::Saved);
+    CHECK(ReadFileShared(p, 1024).bytes == "second\n");
+
+    std::filesystem::permissions(p, std::filesystem::perms::owner_write | std::filesystem::perms::group_write |
+                                    std::filesystem::perms::others_write, std::filesystem::perm_options::remove);
+    CHECK(SaveFileBytes({ p, "mine\n" }).status == SaveStatus::ReadOnlyAttribute);
+    CHECK(ReadFileShared(p, 1024).bytes == "second\n");
+    CHECK(SaveFileBytes({ p, "mine\n", SaveMode::RemoveReadOnlyThenAtomic }).status == SaveStatus::Saved);
+    CHECK(ReadFileShared(p, 1024).bytes == "mine\n");
+
+    CHECK(SaveFileBytes({ p, "in place\n", SaveMode::OverwriteInPlace }).status == SaveStatus::Saved);
+    CHECK(ReadFileShared(p, 1024).bytes == "in place\n");
+    for (const auto& e : std::filesystem::directory_iterator(s.dir))
+        CHECK(e.path().filename() == "notes.md");   // no temp left behind
+}
