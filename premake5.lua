@@ -1598,6 +1598,7 @@ project "ArcaneTests"
         -- headlessly (the Core lives in ArcaneText, which ArcaneTests links).
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSavePlan.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextChangeClassifier.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextFileIO.cpp",
         -- Inspector polish: InspectorMeta (display-name derivation, attribute
         -- extraction, filter matching) source-compiles into the test exe so the
         -- [editor] units drive it directly. It is the whole surface the user
