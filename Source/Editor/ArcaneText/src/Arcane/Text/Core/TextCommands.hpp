@@ -154,6 +154,7 @@ namespace Arcane::Text
         [[nodiscard]] ByteOffset WordLeftFrom(ByteOffset offset) const;
         [[nodiscard]] ByteOffset WordRightFrom(ByteOffset offset) const;
         // `rows` display rows from head's row at the goal column (head's own column when unset).
+        // The caller must keep m_ctx.display in sync with the rope's line count (the target row is clamped to the rope regardless).
         // Beyond the edges: the document start/end, or the first/last row when clampToRows.
         [[nodiscard]] std::pair<ByteOffset, std::uint32_t> VerticalTarget(ByteOffset head, std::int64_t rows,
                                                                           std::optional<std::uint32_t> goal, bool clampToRows) const;

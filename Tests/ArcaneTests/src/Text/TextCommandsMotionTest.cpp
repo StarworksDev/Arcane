@@ -81,3 +81,26 @@ TEST_CASE("Motions: a cursor move ends the typing undo group", "[text-commands]"
     REQUIRE(d.Cmd().Undo());
     CHECK(d.Show() == "a|");
 }
+
+TEST_CASE("Motions: word motions and word deletes never split a grapheme cluster", "[text-commands]")
+{
+    const std::string family = S({ 0x1F468, 0x200D, 0x1F469 });
+    const std::string heart = S({ 0x2764, 0xFE0F });
+    const std::string accented = "." + S({ 0x0301 });
+    CheckCases({ { "|" + family + "x", family + "|x" }, { "|" + heart + "x", heart + "|x" }, { "|" + accented + "x", accented + "|x" },
+                 { "|#" + S({ 0xFE0F, 0x20E3 }) + "x", "#" + S({ 0xFE0F, 0x20E3 }) + "|x" } },
+               [](TextCommands& c) { c.MoveWordRight(false); });
+    CheckCases({ { "x" + family + "|", "x|" + family }, { "x" + heart + "|", "x|" + heart }, { "x" + accented + "|", "x|" + accented } },
+               [](TextCommands& c) { c.MoveWordLeft(false); });
+    CheckCases({ { "x" + family + "|", "x|" }, { "x" + heart + "|", "x|" }, { "x" + accented + "|", "x|" } },
+               [](TextCommands& c) { c.DeleteWordBack(); });
+}
+
+TEST_CASE("Motions: a DisplayMap that lags the rope never yields a row past the end", "[text-commands]")
+{
+    DisplayMap map;
+    map.SetFolds({}, 10);   // claims 10 rows; the rope has 3
+    EditContext ctx;
+    ctx.display = &map;
+    CheckCases({ { "a|\nb\nc", "a\nb\nc|" } }, [](TextCommands& c) { c.MovePageDown(8, false); }, ctx);
+}

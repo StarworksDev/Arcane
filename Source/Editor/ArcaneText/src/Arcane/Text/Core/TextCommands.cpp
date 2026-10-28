@@ -96,16 +96,6 @@ namespace Arcane::Text
             return Utf8::DecodeAt(buf, 0);
         }
 
-        // The unit that ends at `at` (> 0) and where it starts.
-        std::pair<Utf8::Unit, ByteOffset> UnitBefore(const Rope& t, ByteOffset at)
-        {
-            const ByteOffset from = at >= 4 ? at - 4 : 0;
-            std::string buf;
-            t.CopyTo({ from, at }, buf);
-            const std::size_t start = Utf8::PrevUnitStart(buf, buf.size());
-            return { Utf8::DecodeAt(buf, start), from + start };
-        }
-
         std::uint32_t LeadingColumns(std::string_view prefix, std::uint32_t tab, std::size_t& graphemeEnd, std::uint32_t stopAt)
         {
             // Walks graphemes of prefix; stops before the first one whose end column would pass stopAt.
@@ -522,8 +512,9 @@ namespace Arcane::Text
         const Rope& t = m_buffer.Text();
         const ByteOffset size = t.Size();
         const auto classAt = [&](ByteOffset at) {
+            // Step by grapheme cluster, classify by its first code point (spec s5.1: clusters are never split).
             const Utf8::Unit u = UnitAt(t, at);
-            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars), at + u.length };
+            return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars), NextGraphemeBoundary(t, at) };
         };
         if (p >= size) return size;
         if (const auto [c, next] = classAt(p); c == CharClass::Newline) return next;   // cross one line break
@@ -550,7 +541,8 @@ namespace Arcane::Text
     {
         const Rope& t = m_buffer.Text();
         const auto classBefore = [&](ByteOffset at) {
-            const auto [u, start] = UnitBefore(t, at);
+            const ByteOffset start = PrevGraphemeBoundary(t, at);
+            const Utf8::Unit u = UnitAt(t, start);
             return std::pair{ ClassifyChar(u.cp, u.valid, m_ctx.wordChars), start };
         };
         if (p == 0) return 0;
@@ -595,7 +587,8 @@ namespace Arcane::Text
             if (!clampToRows) return { t.Size(), col };
             to = last;
         }
-        const auto target = static_cast<std::uint32_t>(dm ? dm->DisplayRowToBuffer(static_cast<std::uint32_t>(to)) : to);
+        const std::uint32_t lastRow = t.LineCount() - 1;   // a lagging DisplayMap must never yield a row past the end
+        const auto target = std::min(static_cast<std::uint32_t>(dm ? dm->DisplayRowToBuffer(static_cast<std::uint32_t>(to)) : to), lastRow);
         return { cm.OffsetAtColumn(t, target, col), col };
     }
 
