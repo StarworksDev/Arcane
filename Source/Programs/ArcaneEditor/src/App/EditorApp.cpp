@@ -32,6 +32,7 @@
 #include "Widgets/EditorFonts.hpp"
 #include "Widgets/EditorTheme.hpp"
 #include "Input/EditorActions.hpp"
+#include "TextEditor/View/TextInputHook.hpp"
 #include <Arcane/Input/KeyLayout.hpp>
 #include "Panels/AssetGraphPanel.hpp"   // DestroyAssetGraphPanelCanvas (Task 5, panel-split)
 #include "Panels/LayoutLibrary.hpp"     // the session layout dir + its seed (S4-18)
@@ -478,6 +479,9 @@ namespace Arcane::Editor
         // game ImGui context is created in StageRenderBridge. Zero engine change.
         Arcane::Editor::InstallEditorFonts();
         Arcane::Editor::SetActiveKeyLayout(&Arcane::SystemKeyLayout());
+        // Text editor (spec s5.5): the dead-key / command-mode hook rides SDL's
+        // chained message hook (Window::Create installed SDL's slot already).
+        Arcane::Editor::TextInputHook::Get().Install();
         return true;
     }
 

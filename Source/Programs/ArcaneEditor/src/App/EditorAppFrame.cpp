@@ -41,6 +41,7 @@
 #include "Viewport/ViewportGrid.hpp"   // the 2D reference grid (F4 plan 1 T9, spec s5.1)
 #include "Viewport/ViewportImGuiInput.hpp"
 #include "Input/EditorActions.hpp"
+#include "TextEditor/View/TextInputHook.hpp"   // text editor TE2-10 (hot file: rebase-sensitive)
 #include "Viewport/ViewportActions.hpp"
 
 #include <array>
@@ -725,6 +726,13 @@ namespace Arcane::Editor
             return FramePump::Exit;
         }
 
+        // Text editor (spec s5.5, D-R1; hot file: rebase-sensitive): ImGui 1.92.9 calls Platform_SetImeDataFn
+        // from EndFrame, so the frame just rendered may have let SDL re-associate
+        // the IME (SDL_StartTextInput). Re-read the layout and re-apply the IME
+        // state BEFORE this pump hands the next keystrokes to IMM, and drop
+        // command-mode keystrokes no text view took.
+        Arcane::Editor::TextInputHook::Get().PollFrame(nullptr);
+        Arcane::Editor::TextInputHook::Get().DiscardUntakenEvents();
         auto events = m_gpu->Win().PumpEvents();
         if (events.quitRequested)
         {
