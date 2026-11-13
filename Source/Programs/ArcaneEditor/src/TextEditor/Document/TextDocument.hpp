@@ -56,6 +56,13 @@ namespace Arcane::Editor
     // "UTF-16 BE", "Windows-1252"). The stable id is Text::EncodingId.
     [[nodiscard]] const char* EncodingLabel(Text::TextEncoding encoding);
 
+    // Text::DecodeFile that also HOLDS an incomplete UTF-16 tail: a trailing lone high
+    // surrogate (2 or 3 bytes of a 4-byte pair) or a stray byte is left out of the text
+    // and reported through heldBytes, as CompleteTailLength does for appended tails.
+    // Every path that decodes a whole file (open, reopen, reload) calls this, never
+    // Text::DecodeFile directly.
+    [[nodiscard]] Text::DecodedText DecodeHolding(std::string_view bytes, const Text::DecodeOptions& options);
+
     struct TextDocumentServices
     {
         std::function<Arcane::Guid(const std::filesystem::path&)> peekGuid;   // the asset id when the file is one
@@ -155,6 +162,7 @@ namespace Arcane::Editor
         TextReadOnlyReason                m_readOnlyReason = TextReadOnlyReason::None;
         bool                              m_locked = false;
         SyncedFileState                   m_synced;
+        std::string                       m_heldRaw;          // the raw held tail bytes of the file as read (UTF-16 only)
         TextBanner                        m_banner;
         std::string                       m_note;
         bool                              m_windowFocused = false;

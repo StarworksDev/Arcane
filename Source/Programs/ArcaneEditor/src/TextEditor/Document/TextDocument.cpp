@@ -6,6 +6,7 @@
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Core/Constant.hpp>
 
+#include <Arcane/Text/Core/TextCommands.hpp>
 #include <Arcane/Text/Core/Utf8.hpp>
 
 #include <imgui.h>
@@ -13,6 +14,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <expected>
+#include <optional>
 
 namespace Arcane::Editor
 {
@@ -27,22 +29,40 @@ namespace Arcane::Editor
             return std::string(reinterpret_cast<const char*>(u.data()), u.size());
         }
 
-        // DecodeFile holds only an odd stray UTF-16 byte. A UTF-16 file caught mid
-        // surrogate pair (a trailing lone high surrogate, plus maybe one stray byte of
-        // the low half) is held here the same way CompleteTailLength holds an appended
-        // tail: decode the complete prefix, report the rest through heldBytes.
-        Text::DecodedText DecodeHolding(std::string_view bytes, const Text::DecodeOptions& options)
+        // The new decoding can leave an endpoint inside a code point: step it down to
+        // the lead byte of the unit that holds it. Bounded like Utf8::PrevUnitStart: look
+        // back at most 3 bytes and read at most 4 bytes around the endpoint from the rope.
+        Text::ByteOffset SnapToCodePoint(const Text::Rope& rope, Text::ByteOffset at)
         {
-            Text::DecodedText decoded = Text::DecodeFile(bytes, options);
-            const bool utf16 = decoded.encoding == Text::TextEncoding::Utf16LE || decoded.encoding == Text::TextEncoding::Utf16BE;
-            if (!utf16)
-                return decoded;
-            const std::size_t keep = 2 + CompleteTailLength(bytes.substr(2), decoded.encoding);
-            if (keep >= bytes.size())
-                return decoded;
-            Text::DecodedText prefix = Text::DecodeFile(bytes.substr(0, keep), options);
-            prefix.heldBytes = bytes.size() - keep;
-            return prefix;
+            const Text::ByteOffset size = rope.Size();
+            const Text::ByteOffset i = std::min<Text::ByteOffset>(at, size);
+            std::string window;
+            for (Text::ByteOffset len = 1; len <= 3 && len <= i; ++len)
+            {
+                const Text::ByteOffset from = i - len;
+                rope.CopyTo(Text::ByteRange{ from, std::min<Text::ByteOffset>(from + 4, size) }, window);
+                const Text::Utf8::Unit u = Text::Utf8::DecodeAt(window, 0);
+                if (u.valid && u.length > len)
+                    return from;
+            }
+            return i;
+        }
+
+        void SnapSelectionsToCodePoints(TextModel& model)
+        {
+            const Text::Rope& rope = model.buffer.Text();
+            std::vector<Text::Selection> sels(model.selections.All().begin(), model.selections.All().end());
+            for (Text::Selection& sel : sels)
+            {
+                sel.anchor = SnapToCodePoint(rope, sel.anchor);
+                sel.head = SnapToCodePoint(rope, sel.head);
+            }
+            std::optional<Text::Selection> pending = model.selections.Pending();
+            const std::size_t primary = model.selections.PrimaryIndex();
+            Text::TextCommands cmds(model.buffer, model.selections, DefaultEditContext(model));
+            cmds.SetSelections(std::move(sels), primary);
+            if (pending)
+                model.selections.SetPending(SnapToCodePoint(rope, pending->anchor), SnapToCodePoint(rope, pending->head));
         }
 
         // The codec's content verdict -> the document's read-only reason.
@@ -59,36 +79,18 @@ namespace Arcane::Editor
         }
     }
 
-    namespace
+    Text::DecodedText DecodeHolding(std::string_view bytes, const Text::DecodeOptions& options)
     {
-        // The new decoding can leave an endpoint inside a code point: step each one down
-        // to the start of the unit that holds it (Utf8::PrevUnitStart semantics).
-        void SnapSelectionsToCodePoints(Text::SelectionSet& set, const Text::Rope& rope)
-        {
-            const std::string text = rope.ToString();
-            const auto snap = [&](Text::ByteOffset at) -> Text::ByteOffset
-            {
-                std::size_t i = std::min<std::size_t>(at, text.size());
-                if (i == 0 || i == text.size())
-                    return i;
-                std::size_t start = 0;
-                while (start < i)   // forward segmentation: the unit holding i
-                {
-                    const std::size_t next = start + std::max<std::size_t>(1, Text::Utf8::DecodeAt(text, start).length);
-                    if (next > i)
-                        return start;
-                    start = next;
-                }
-                return i;
-            };
-            std::vector<Text::Selection> sels(set.All().begin(), set.All().end());
-            for (Text::Selection& s : sels)
-            {
-                s.anchor = snap(s.anchor);
-                s.head = snap(s.head);
-            }
-            set.Replace(std::move(sels));
-        }
+        Text::DecodedText decoded = Text::DecodeFile(bytes, options);
+        const bool utf16 = decoded.encoding == Text::TextEncoding::Utf16LE || decoded.encoding == Text::TextEncoding::Utf16BE;
+        if (!utf16)
+            return decoded;
+        const std::size_t keep = 2 + CompleteTailLength(bytes.substr(2), decoded.encoding);
+        if (keep >= bytes.size())
+            return decoded;
+        Text::DecodedText prefix = Text::DecodeFile(bytes.substr(0, keep), options);
+        prefix.heldBytes = bytes.size() - keep;
+        return prefix;
     }
 
     std::vector<TextBannerAction> BannerActions(const TextBanner& b)
@@ -239,6 +241,7 @@ namespace Arcane::Editor
         // before it, so the next poll reads it as the start of an appended tail and
         // CompleteTailLength completes the unit once its other half is written.
         const std::size_t held = std::min<std::size_t>(heldBytes, read.bytes.size());
+        m_heldRaw = read.bytes.substr(read.bytes.size() - held);   // written back after the body on save
         FileStamp stamp = read.stamp;
         stamp.size -= held;
         SyncFrom(std::string_view(read.bytes).substr(0, read.bytes.size() - held), stamp);
@@ -266,6 +269,12 @@ namespace Arcane::Editor
         if (Dirty())
             return false;
         const ReadOutcome r = ReadFileShared(m_canonical, MaxOpenBytes());
+        if (r.tooLarge)
+        {
+            ShowNote("Could not reread '" + Name() + "': it is now " + std::to_string(r.stamp.size / kBytesPerMiB)
+                     + " MB, above editor.text.openMaxMB (" + std::to_string(Arcane::Settings<TextSettings>().openMaxMB) + " MB)");
+            return false;
+        }
         if (!r.ok)
         {
             ShowNote("Could not reread '" + Name() + "' (Windows error " + std::to_string(r.win32Error) + ")");
@@ -285,7 +294,7 @@ namespace Arcane::Editor
         buffer.ClearHistory();   // spec s3.5 / CANON D5: undo must not reach text decoded under the old encoding
         buffer.MarkSaved();      // the buffer equals the file again
         m_model->selections.ClampTo(buffer.Text().Size());
-        SnapSelectionsToCodePoints(m_model->selections, buffer.Text());
+        SnapSelectionsToCodePoints(*m_model);
 
         AdoptDecoded(r, decodedAs, contentReadOnly, heldBytes);
         ShowNote(std::string("Reopened '") + Name() + "' as " + EncodingLabel(m_encoding)
@@ -305,7 +314,9 @@ namespace Arcane::Editor
                                    + ". Your changes are still here." };
             return false;
         }
-        const std::string& bytes = *encoded;
+        // Held UTF-16 tail bytes (a lone high surrogate, a stray byte) belong to the file
+        // but not to the text: they are written back unchanged after the encoded body.
+        const std::string bytes = *encoded + m_heldRaw;
         SaveRequest req;
         req.target = m_canonical;
         req.bytes = bytes;
@@ -321,7 +332,8 @@ namespace Arcane::Editor
         // Finding 2.15: the synced stamp is what WE wrote (our size, the save's own
         // mtime), never a fresh stat -- an append landing between the replace and a
         // stat would otherwise be absorbed into the stamp and never shown.
-        SyncFrom(bytes, FileStamp{ true, out.written.size, out.written.mtime, 0 });
+        SyncFrom(std::string_view(bytes).substr(0, bytes.size() - m_heldRaw.size()),
+                 FileStamp{ true, out.written.size - m_heldRaw.size(), out.written.mtime, 0 });
         m_banner = {};
         return true;
     }
