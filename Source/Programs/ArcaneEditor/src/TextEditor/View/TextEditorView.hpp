@@ -11,6 +11,7 @@
 
 #include "TextEditor/View/TextInput.hpp"
 #include "TextEditor/View/TextLayout.hpp"
+#include "TextEditor/View/TextMouse.hpp"
 #include "TextEditor/View/TextModel.hpp"
 
 #include <imgui.h>
@@ -104,7 +105,9 @@ namespace Arcane::Editor
         // Losing the keyboard: TextInputHook command mode off, the IME allowed again.
         void ReleaseKeyboard();
         [[nodiscard]] std::vector<Text::Selection> DisplayedSelections() const;
-        [[nodiscard]] Text::ByteOffset OffsetAt(const Geometry& g, const ImVec2& screen);
+        [[nodiscard]] MouseHit HitAt(const Geometry& g, const ImVec2& screen);
+        [[nodiscard]] MouseModel MakeMouseModel(const Geometry& g);
+        void AutoScroll(const Geometry& g, const ImVec2& mouse);
         [[nodiscard]] ImVec2 ScreenPosOf(const Geometry& g, Text::ByteOffset offset);
 
         TextModel*      m_model;
@@ -112,6 +115,7 @@ namespace Arcane::Editor
         RowColorRunsFn  m_rowRuns;
         EditContextProvider m_contextProvider;
         TextViewFacts   m_facts;
+        TextMouseGesture m_mouse;
         std::optional<std::pair<Text::ByteOffset, bool>> m_pendingReveal;
         std::vector<ViewColorRun> m_runs;
         std::string   m_batch;   // DrawRows' same-colour text batch, reused

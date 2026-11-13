@@ -115,6 +115,12 @@ namespace Arcane::Editor
 
     std::vector<Text::Selection> TextEditorView::DisplayedSelections() const
     {
+        if (m_mouse.Active())
+        {
+            std::vector<Text::Selection> shown = m_mouse.Preview();
+            std::sort(shown.begin(), shown.end(), [](const Text::Selection& a, const Text::Selection& b) { return SelMin(a) < SelMin(b); });
+            return shown;   // drawn only: overlaps resolve when SetSelections merges on release
+        }
         const auto all = m_model->selections.All();
         return std::vector<Text::Selection>(all.begin(), all.end());
     }
@@ -234,17 +240,50 @@ namespace Arcane::Editor
         ImGui::PopFont();
     }
 
-    Text::ByteOffset TextEditorView::OffsetAt(const Geometry& g, const ImVec2& screen)
+    MouseHit TextEditorView::HitAt(const Geometry& g, const ImVec2& screen)
     {
         const std::uint32_t count = m_model->display.DisplayRowCount();
-        if (count == 0)
-            return 0;
         const float rel = (screen.y - g.textOrigin.y) / g.lineH;
-        const std::uint32_t displayRow = rel <= 0.0f ? 0u : std::min<std::uint32_t>(count - 1, static_cast<std::uint32_t>(rel));
-        const std::uint32_t row = m_model->display.DisplayRowToBuffer(displayRow);
+        const std::uint32_t displayRow = count == 0 || rel <= 0.0f ? 0u : std::min<std::uint32_t>(count - 1, static_cast<std::uint32_t>(rel));
+        const std::uint32_t row = count == 0 ? 0u : m_model->display.DisplayRowToBuffer(displayRow);
+        const float x = screen.x - g.textOrigin.x;
         const Text::Rope& rope = m_model->buffer.Text();
         LineCursor cur(rope, row, m_layouts.Get(rope, row, *g.glyphs), *g.glyphs, g.tab);
-        return rope.LineStart(row) + cur.ColumnForX(screen.x - g.textOrigin.x);
+        return MouseHit{ rope.LineStart(row) + cur.ColumnForX(x), row, x };
+    }
+
+    MouseModel TextEditorView::MakeMouseModel(const Geometry& g)
+    {
+        MouseModel m;
+        // TE1's word range under this view's EditContext (CANON B14); off a word: a caret.
+        m.wordAt = [this](Text::ByteOffset o)
+        {
+            return Text::TextCommands(m_model->buffer, m_model->selections, MakeContext())
+                .WordRangeAt(o)
+                .value_or(Text::ByteRange{ o, o });
+        };
+        m.lineWithBreak = [this](std::uint32_t row)
+        {
+            const Text::Rope& rope = m_model->buffer.Text();
+            return Text::ByteRange{ rope.LineStart(row), row + 1 < rope.LineCount() ? rope.LineStart(row + 1) : rope.Size() };
+        };
+        m.offsetAtRowX = [this, g](std::uint32_t row, float x)
+        {
+            const Text::Rope& rope = m_model->buffer.Text();
+            LineCursor cur(rope, row, m_layouts.Get(rope, row, *g.glyphs), *g.glyphs, g.tab);
+            return rope.LineStart(row) + cur.ColumnForX(x);
+        };
+        return m;
+    }
+
+    void TextEditorView::AutoScroll(const Geometry& g, const ImVec2& mouse)
+    {
+        // Drag-select auto-scroll: the further outside, the faster (one pixel per pixel per frame).
+        if (mouse.y < g.clipMin.y) ImGui::SetScrollY(std::max(0.0f, ImGui::GetScrollY() - (g.clipMin.y - mouse.y)));
+        else if (mouse.y > g.clipMax.y) ImGui::SetScrollY(ImGui::GetScrollY() + (mouse.y - g.clipMax.y));
+        const float textLeft = g.clipMin.x + g.gutterW;
+        if (mouse.x < textLeft) ImGui::SetScrollX(std::max(0.0f, ImGui::GetScrollX() - (textLeft - mouse.x)));
+        else if (mouse.x > g.clipMax.x) ImGui::SetScrollX(ImGui::GetScrollX() + (mouse.x - g.clipMax.x));
     }
 
     ImVec2 TextEditorView::ScreenPosOf(const Geometry& g, Text::ByteOffset offset)
@@ -256,14 +295,31 @@ namespace Arcane::Editor
         return ImVec2(g.textOrigin.x + cur.XForColumn(p.col), g.textOrigin.y + static_cast<float>(displayRow) * g.lineH);
     }
 
-    void TextEditorView::HandleMouse(const Geometry& g, bool hovered, bool /*readOnly*/)
+    void TextEditorView::HandleMouse(const Geometry& g, bool hovered, bool /*readOnly: selection by mouse is always allowed*/)
     {
-        if (!hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        const ImGuiIO& io = ImGui::GetIO();
+        if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            Activate();
+            // The gesture wants the primary LAST (Shift+click extends it).
+            std::vector<Text::Selection> current;
+            for (const Text::Selection& s : m_model->selections.All())
+                if (s.id != m_model->selections.Primary().id) current.push_back(s);
+            current.push_back(m_model->selections.Primary());
+            m_mouse.Press(HitAt(g, io.MousePos), ImGui::GetMouseClickedCount(ImGuiMouseButton_Left),
+                          io.KeyCtrl, io.KeyShift, io.KeyAlt, current, MakeMouseModel(g));
+        }
+        if (!m_mouse.Active())
             return;
-        Activate();
-        const Text::ByteOffset at = OffsetAt(g, ImGui::GetIO().MousePos);
-        Text::TextCommands(m_model->buffer, m_model->selections, MakeContext())
-            .SetSelections({ Text::Selection{ 0, at, at, std::nullopt } });
+        if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            AutoScroll(g, io.MousePos);
+            m_mouse.Drag(HitAt(g, io.MousePos), MakeMouseModel(g));
+            return;
+        }
+        Text::TextCommands(m_model->buffer, m_model->selections, MakeContext()).SetSelections(m_mouse.Release());
+        m_lastInputTime = ImGui::GetTime();
+        m_pendingReveal = { m_model->selections.Primary().head, false };
     }
 
     void TextEditorView::ApplyBaselineKey(Text::TextCommands& cmds, const TextKeyPress& k, bool readOnly, std::uint32_t pageRows)
