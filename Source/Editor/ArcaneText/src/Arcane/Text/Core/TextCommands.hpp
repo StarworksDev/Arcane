@@ -200,6 +200,11 @@ namespace Arcane::Text
         [[nodiscard]] std::vector<std::string> CopySelections() const;
         bool Undo();
         bool Redo();
+        // ---- save-time transforms (text editor spec s5.3; TE2-16) ----
+        // Each is ONE undo step: EditAndMap(TransactionKind::Other, ops, Left,
+        // Left, Right). False, and no transaction, when nothing would change.
+        bool TrimTrailingWhitespace();   // spaces and tabs at every line end
+        bool EnsureFinalNewline();       // a non-empty text ends with a line break
 
         [[nodiscard]] static std::string NormalizeNewlines(std::string_view text);
 

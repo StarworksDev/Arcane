@@ -510,6 +510,44 @@ namespace Arcane::Text
     bool TextCommands::Undo() { return m_buffer.Undo(m_sels); }
     bool TextCommands::Redo() { return m_buffer.Redo(m_sels); }
 
+    bool TextCommands::TrimTrailingWhitespace()
+    {
+        const Rope& text = m_buffer.Text();
+        std::vector<EditOp> ops;
+        std::string line;
+        for (std::uint32_t row = 0; row < text.LineCount(); ++row)
+        {
+            const ByteOffset b = text.LineStart(row);
+            const ByteOffset e = text.LineEnd(row);
+            text.CopyTo(ByteRange{ b, e }, line);
+            std::size_t keep = line.size();
+            while (keep > 0 && (line[keep - 1] == ' ' || line[keep - 1] == '\t'))
+                --keep;
+            if (keep < line.size())
+                ops.push_back(EditOp{ ByteRange{ b + keep, e }, std::string{} });
+        }
+        if (ops.empty())
+            return false;
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
+        return true;
+    }
+
+    bool TextCommands::EnsureFinalNewline()
+    {
+        const Rope& text = m_buffer.Text();
+        const ByteOffset size = text.Size();
+        if (size == 0)
+            return false;
+        std::string last;
+        text.CopyTo(ByteRange{ size - 1, size }, last);
+        if (last == "\n")
+            return false;
+        std::vector<EditOp> ops;
+        ops.push_back(EditOp{ ByteRange{ size, size }, "\n" });   // the new break takes the file's dominant ending (EolMap)
+        EditAndMap(TransactionKind::Other, std::move(ops), Bias::Left, Bias::Left, Bias::Right);
+        return true;
+    }
+
     ByteOffset TextCommands::WordRightFrom(ByteOffset p) const
     {
         const Rope& t = m_buffer.Text();

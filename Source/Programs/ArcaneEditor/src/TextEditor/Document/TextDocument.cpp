@@ -12,6 +12,7 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <expected>
 #include <optional>
@@ -95,11 +96,24 @@ namespace Arcane::Editor
 
     std::vector<TextBannerAction> BannerActions(const TextBanner& b)
     {
+        using A = TextBannerAction;
         switch (b.kind)
         {
-        case TextBannerKind::None:            return {};
-        case TextBannerKind::ReadOnlyContent: return { TextBannerAction::ReopenAs1252 };
-        case TextBannerKind::SaveFailed:      return { TextBannerAction::Retry, TextBannerAction::Dismiss };
+        case TextBannerKind::None:             return {};
+        case TextBannerKind::ReadOnlyContent:  return { A::ReopenAs1252 };
+        case TextBannerKind::SaveFailed:       return { A::Retry, A::SaveAs, A::Dismiss };
+        case TextBannerKind::SaveReadOnly:
+            return b.confirmingRemoveReadOnly ? std::vector<A>{ A::ConfirmRemoveReadOnly, A::Cancel }
+                                              : std::vector<A>{ A::SaveAs, A::RemoveReadOnlyAndSave, A::Cancel };
+        case TextBannerKind::SaveAccessDenied: return { A::SaveAs, A::Cancel };
+        case TextBannerKind::SaveInUse:
+            return b.overwriteInPlaceAvailable ? std::vector<A>{ A::Retry, A::SaveAs, A::OverwriteInPlace, A::Cancel }
+                                               : std::vector<A>{ A::Retry, A::SaveAs, A::Cancel };
+        case TextBannerKind::SaveHolders:
+            return b.overwriteInPlaceAvailable ? std::vector<A>{ A::OverwriteInPlace, A::SaveAnyway, A::Cancel }
+                                               : std::vector<A>{ A::SaveAnyway, A::Cancel };
+        case TextBannerKind::SaveRecovery:     return { A::Retry, A::SaveAs, A::Dismiss };
+        case TextBannerKind::SaveEncodeError:  return { A::SaveAsUtf8, A::SaveAs, A::Dismiss };
         }
         return {};
     }
@@ -108,9 +122,16 @@ namespace Arcane::Editor
     {
         switch (a)
         {
-        case TextBannerAction::ReopenAs1252: return "Reopen as Windows-1252";
-        case TextBannerAction::Retry:        return "Retry";
-        case TextBannerAction::Dismiss:      return "Dismiss";
+        case TextBannerAction::ReopenAs1252:          return "Reopen as Windows-1252";
+        case TextBannerAction::Retry:                 return "Retry";
+        case TextBannerAction::Dismiss:               return "Dismiss";
+        case TextBannerAction::SaveAs:                return "Save As...";
+        case TextBannerAction::RemoveReadOnlyAndSave: return "Remove read-only and save";
+        case TextBannerAction::ConfirmRemoveReadOnly: return "Yes, remove read-only and save";
+        case TextBannerAction::OverwriteInPlace:      return "Overwrite in place (not atomic)";
+        case TextBannerAction::SaveAnyway:            return "Save anyway";
+        case TextBannerAction::Cancel:                return "Cancel";
+        case TextBannerAction::SaveAsUtf8:            return "Save as UTF-8";
         }
         return "?";
     }
@@ -302,49 +323,258 @@ namespace Arcane::Editor
         return true;
     }
 
-    bool TextDocument::Save()
+    double TextDocument::Now() const
+    {
+        if (m_services.now)
+            return m_services.now();
+        return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    }
+
+    void TextDocument::NoteExternalWrite() { m_lastExternalWrite = Now(); }
+
+    bool TextDocument::RecentExternalWrite() const
+    {
+        return m_lastExternalWrite
+            && Now() - *m_lastExternalWrite < static_cast<double>(Arcane::Settings<TextSettings>().recentWriteSeconds);
+    }
+
+    std::string TextDocument::ReadOnlyReasonText() const
+    {
+        return m_services.readOnlyReason ? m_services.readOnlyReason(m_canonical) : std::string("it may be under version control");
+    }
+
+    std::string TextDocument::HoldersMessage(const std::string& name, const std::vector<FileHolder>& holders) const
+    {
+        if (!holders.empty())
+        {
+            std::string who;
+            for (std::size_t i = 0; i < holders.size(); ++i)
+            {
+                if (i > 0) who += i + 1 == holders.size() ? " and " : ", ";
+                who += (holders[i].thisProcess ? std::string("this editor") : holders[i].appName)
+                     + " (pid " + std::to_string(holders[i].pid) + ")";
+            }
+            return "'" + name + "' is open in " + who + ". Replacing it would detach a program that is still writing it.";
+        }
+        if (m_follow)
+            return "'" + name + "' is being followed. Replacing it would detach the program writing it.";
+        return "'" + name + "' was written by another program in the last "
+             + std::to_string(Arcane::Settings<TextSettings>().recentWriteSeconds)
+             + " seconds. Replacing it could detach a program that is still writing it.";
+    }
+
+    std::expected<std::string, Text::EncodeError> TextDocument::EncodeForSave(Text::TextEncoding encoding)
+    {
+        const TextSettings& s = Arcane::Settings<TextSettings>();
+        Text::TextCommands cmds(m_model->buffer, m_model->selections, DefaultEditContext(*m_model));
+        if (s.trimTrailingWhitespace)
+            (void)cmds.TrimTrailingWhitespace();
+        if (s.ensureFinalNewline)
+            (void)cmds.EnsureFinalNewline();
+        return Text::EncodeFile(m_model->buffer.Text(), m_model->buffer.Eols(), encoding);
+    }
+
+    std::string TextDocument::EncodeErrorMessage(const Text::EncodeError& e, Text::TextEncoding encoding) const
+    {
+        char codePoint[16] = {};
+        std::snprintf(codePoint, sizeof(codePoint), "U+%04X", static_cast<unsigned>(e.value));
+        return std::string("Cannot save as ") + EncodingLabel(encoding) + ": line " + std::to_string(e.row + 1u)
+             + ", byte " + std::to_string(e.byteCol + 1u) + " holds " + codePoint
+             + " it cannot represent. Nothing was written; Save as UTF-8 keeps every character.";
+    }
+
+    void TextDocument::AdoptSavedEncoding(Text::TextEncoding encoding, const std::filesystem::path& target)
+    {
+        if (encoding == m_encoding)
+            return;
+        const char* was = EncodingLabel(m_encoding);
+        m_encoding = encoding;
+        m_forcedEncoding.reset();   // the file is no longer what Reopen with Encoding chose: let a reload detect it
+        m_heldRaw.clear();          // the held tail was bytes of the OLD encoding; this save did not write it
+        ShowNote(std::string("Saved '") + Utf8(target.filename()) + "' as " + EncodingLabel(encoding) + " (it was " + was + ").");
+    }
+
+    bool TextDocument::Save() { return SaveWith(SaveMode::Atomic); }
+
+    SaveGestureResult TextDocument::RequestSave()
+    {
+        if (SaveWith(SaveMode::Atomic))
+            return SaveGestureResult::Saved;
+        return m_banner.kind == TextBannerKind::SaveHolders ? SaveGestureResult::Deferred : SaveGestureResult::Refused;
+    }
+
+    bool TextDocument::SaveWith(SaveMode mode, std::optional<Text::TextEncoding> as)
+    {
+        if (ReadOnly())
+            return false;   // read-only content never saves (spec s3.5)
+        NotifyOutsideChange();   // rev-2 A10: the trim / final-newline transforms may edit the buffer
+        const Text::TextEncoding encoding = as.value_or(m_encoding);
+        const std::expected<std::string, Text::EncodeError> encoded = EncodeForSave(encoding);
+        if (!encoded)
+        {
+            m_banner = TextBanner{ TextBannerKind::SaveEncodeError, EncodeErrorMessage(encoded.error(), encoding) };
+            return false;   // nothing written; the buffer stays dirty
+        }
+        // Held UTF-16 tail bytes (a lone high surrogate, a stray byte) belong to the file
+        // but not to the text: written back unchanged after the encoded body on every
+        // save path, unless this save changes the encoding (they are the old one's bytes).
+        const std::string noHeld;
+        const std::string& held = (encoding == m_encoding) ? m_heldRaw : noHeld;
+        const std::string bytes = *encoded + held;
+        SaveRequest req;
+        req.target = m_canonical;   // the canonical path, never the as-opened spelling
+        req.bytes = bytes;
+        req.mode = mode;
+        req.underFollow = m_follow;
+        req.recentExternalWrite = RecentExternalWrite();
+        const SaveOutcome out = SaveFileBytes(req, m_services.saveOps ? *m_services.saveOps : RealSaveFileOps());
+        const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, m_canonical);
+        if (ok && m_services.afterSave)
+            m_services.afterSave(*this);
+        return ok;
+    }
+
+    bool TextDocument::SaveAs(const std::filesystem::path& target, std::optional<Text::TextEncoding> as)
     {
         if (ReadOnly())
             return false;
-        Text::TextBuffer& buffer = m_model->buffer;
-        const std::expected<std::string, Text::EncodeError> encoded = Text::EncodeFile(buffer.Text(), buffer.Eols(), m_encoding);
+        // Finding 2.16: one tab per file (spec s5.3) -- a Save As onto a file another
+        // document holds would give two live documents for it. Refused before writing.
+        const std::filesystem::path targetKey = CanonicalFilePath(target).value_or(target);
+        if (targetKey != m_canonical && m_services.saveAsTargetOpenElsewhere
+            && m_services.saveAsTargetOpenElsewhere(*this, targetKey))
+        {
+            ShowNote("'" + Utf8(target.filename()) + "' is already open in another tab -- save or close it there first. "
+                     "Nothing was written.");
+            return false;
+        }
+        NotifyOutsideChange();   // rev-2 A10: the trim / final-newline transforms may edit the buffer
+        const Text::TextEncoding encoding = as.value_or(m_encoding);
+        const std::expected<std::string, Text::EncodeError> encoded = EncodeForSave(encoding);
         if (!encoded)
         {
-            m_banner = TextBanner{ TextBannerKind::SaveFailed, "Could not save '" + Name() + "': " + encoded.error().message
-                                   + ". Your changes are still here." };
+            m_banner = TextBanner{ TextBannerKind::SaveEncodeError, EncodeErrorMessage(encoded.error(), encoding) };
             return false;
         }
-        // Held UTF-16 tail bytes (a lone high surrogate, a stray byte) belong to the file
-        // but not to the text: they are written back unchanged after the encoded body.
-        const std::string bytes = *encoded + m_heldRaw;
+        const std::string noHeld;
+        const std::string& held = (encoding == m_encoding) ? m_heldRaw : noHeld;
+        const std::string bytes = *encoded + held;
         SaveRequest req;
-        req.target = m_canonical;
+        req.target = target;
         req.bytes = bytes;
-        const SaveOutcome out = SaveFileBytes(req);
+        const SaveOutcome out = SaveFileBytes(req, m_services.saveOps ? *m_services.saveOps : RealSaveFileOps());
         if (!SavedOk(out.status))
+            return HandleSaveOutcome(out, bytes, held.size(), encoding, target);
+        m_path = target;
+        m_canonical = CanonicalFilePath(target).value_or(target);
+        m_guid = m_services.peekGuid ? m_services.peekGuid(m_canonical) : Arcane::Guid::Nil();
+        Retitle();
+        const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, target);
+        if (m_services.identityChanged)
+            m_services.identityChanged(*this);
+        if (ok && m_services.afterSave)
+            m_services.afterSave(*this);   // after the re-key: it sees the new identity
+        return ok;
+    }
+
+    bool TextDocument::HandleSaveOutcome(const SaveOutcome& out, const std::string& bytes, std::size_t heldLen,
+                                         Text::TextEncoding encoding, const std::filesystem::path& target)
+    {
+        const std::string name = Utf8(target.filename());
+        const std::string err = std::to_string(out.win32Error);
+        switch (out.status)
         {
-            m_banner = TextBanner{ TextBannerKind::SaveFailed, "Could not save '" + Name() + "' (Windows error "
-                                   + std::to_string(out.win32Error) + "). Your changes are still here." };
-            return false;
+        case SaveStatus::Saved:
+        case SaveStatus::SavedWithoutAclPreservation:
+            m_model->buffer.MarkSaved();
+            m_model->buffer.BreakUndoGroup();   // a save ends the typing group (spec s3.3)
+            m_synced.selfSave = out.written;
+            AdoptSavedEncoding(encoding, target);   // before the sync: LastUnitOf reads m_encoding
+            // Finding 2.15: the stamp is what WE wrote (our size, the save's own mtime);
+            // a fresh stat here would absorb an append that landed after the replace.
+            // It stops short of the held tail: size and window hash cover the body only.
+            SyncFrom(std::string_view(bytes).substr(0, bytes.size() - heldLen),
+                     FileStamp{ true, out.written.size - heldLen, out.written.mtime, 0 });
+            m_banner = {};
+            if (out.status == SaveStatus::SavedWithoutAclPreservation && !m_aclNoteShown)
+            {
+                ShowNote("Saved '" + name + "' without keeping its permissions: this volume does not support ReplaceFileW.");
+                m_aclNoteShown = true;
+            }
+            return true;
+        case SaveStatus::ReadOnlyAttribute:
+            m_banner = TextBanner{ TextBannerKind::SaveReadOnly, "'" + name + "' is read-only -- " + ReadOnlyReasonText()
+                + ". Removing the flag behind a version control system's back is how work gets lost; Save As keeps your changes elsewhere." };
+            break;
+        case SaveStatus::AccessDenied:
+            m_banner = TextBanner{ TextBannerKind::SaveAccessDenied, "Windows denied writing '" + name + "' -- "
+                + ReadOnlyReasonText() + ". Save As keeps your changes elsewhere." };
+            break;
+        case SaveStatus::SharingViolation:
+            m_banner = TextBanner{ TextBannerKind::SaveInUse, "'" + name + "' is in use by another program. Nothing was written.",
+                                   out.overwriteInPlaceAvailable };
+            break;
+        case SaveStatus::HoldersPresent:
+            m_banner = TextBanner{ TextBannerKind::SaveHolders, HoldersMessage(name, out.holders), out.overwriteInPlaceAvailable };
+            break;
+        case SaveStatus::RecoveredOriginalIntact:
+            m_banner = TextBanner{ TextBannerKind::SaveRecovery, "Saving '" + name + "' failed (Windows error " + err
+                + "); the file on disk is unchanged. Your changes are still here." };
+            break;
+        case SaveStatus::RecoveredFromBackup:
+            m_banner = TextBanner{ TextBannerKind::SaveRecovery, "Saving '" + name + "' failed part-way (Windows error " + err
+                + "); the original was put back. Your changes are still here." };
+            break;
+        case SaveStatus::RecoveryFailed:
+            m_banner = TextBanner{ TextBannerKind::SaveRecovery, "Saving '" + name + "' failed part-way and the original could not "
+                "be put back. Nothing is lost: the original is '" + Utf8(out.backupPath) + "' and your version is '"
+                + Utf8(out.tempPath) + "'." };
+            break;
+        case SaveStatus::WriteFailed:
+            m_banner = TextBanner{ TextBannerKind::SaveFailed, "Could not save '" + name + "' (Windows error " + err
+                + "). Your changes are still here." };
+            break;
         }
-        buffer.MarkSaved();
-        m_synced.selfSave = out.written;
-        // Finding 2.15: the synced stamp is what WE wrote (our size, the save's own
-        // mtime), never a fresh stat -- an append landing between the replace and a
-        // stat would otherwise be absorbed into the stamp and never shown.
-        SyncFrom(std::string_view(bytes).substr(0, bytes.size() - m_heldRaw.size()),
-                 FileStamp{ true, out.written.size - m_heldRaw.size(), out.written.mtime, 0 });
-        m_banner = {};
-        return true;
+        return false;
     }
 
     void TextDocument::ApplyBannerAction(TextBannerAction a)
     {
         switch (a)
         {
-        case TextBannerAction::ReopenAs1252: (void)ReopenWithEncoding(Text::TextEncoding::Windows1252); break;
-        case TextBannerAction::Retry:        (void)Save(); break;
-        case TextBannerAction::Dismiss:      m_banner = {}; break;
+        case TextBannerAction::ReopenAs1252:
+            (void)ReopenWithEncoding(Text::TextEncoding::Windows1252);
+            break;
+        case TextBannerAction::Retry:
+            (void)SaveWith(SaveMode::Atomic);
+            break;
+        case TextBannerAction::SaveAs:
+            if (m_services.requestSaveAsPath)
+                m_services.requestSaveAsPath(*this);
+            break;
+        case TextBannerAction::RemoveReadOnlyAndSave:
+            // The confirmation repeats the readOnlyReason phrase verbatim (TE6-22's tests rely on it).
+            m_banner.confirmingRemoveReadOnly = true;
+            m_banner.message = "Remove the read-only flag from '" + Name() + "' and save? " + ReadOnlyReasonText()
+                             + " -- if a version control system locked it, your change may be lost or conflict.";
+            break;
+        case TextBannerAction::ConfirmRemoveReadOnly:
+            (void)SaveWith(SaveMode::RemoveReadOnlyThenAtomic);
+            break;
+        case TextBannerAction::OverwriteInPlace:
+            (void)SaveWith(SaveMode::OverwriteInPlace);
+            break;
+        case TextBannerAction::SaveAnyway:
+            (void)SaveWith(SaveMode::AtomicSkipHolderCheck);
+            break;
+        case TextBannerAction::SaveAsUtf8:
+            if (m_banner.kind == TextBannerKind::SaveEncodeError)
+                (void)SaveWith(SaveMode::Atomic, Text::TextEncoding::Utf8);   // finding 2.12
+            break;
+        case TextBannerAction::Cancel:
+        case TextBannerAction::Dismiss:
+            m_banner = {};
+            break;
         }
     }
 

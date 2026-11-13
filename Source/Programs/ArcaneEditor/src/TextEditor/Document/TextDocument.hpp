@@ -22,6 +22,7 @@
 #include <Arcane/Guid.hpp>
 
 #include <cstdint>
+#include <expected>
 #include <filesystem>
 #include <functional>
 #include <memory>
@@ -38,16 +39,28 @@ namespace Arcane::Editor
     enum class TextBannerKind : std::uint8_t
     {
         None,
-        ReadOnlyContent,   // invalid UTF-8 / invalid UTF-16 / binary
+        ReadOnlyContent,    // invalid UTF-8 / invalid UTF-16 / binary
         SaveFailed,
+        SaveReadOnly,       // D14: the read-only attribute, VCS-worded
+        SaveAccessDenied,   // an ACL denial: the same banner without the remove option
+        SaveInUse,          // a sharing violation
+        SaveHolders,        // a replace would detach a writer
+        SaveRecovery,       // a ReplaceFileW partial failure
+        SaveEncodeError,    // the document's encoding cannot hold a character (Text::EncodeError)
     };
 
-    enum class TextBannerAction : std::uint8_t { ReopenAs1252, Retry, Dismiss };
+    enum class TextBannerAction : std::uint8_t
+    {
+        ReopenAs1252, Retry, Dismiss, SaveAs, RemoveReadOnlyAndSave, ConfirmRemoveReadOnly, OverwriteInPlace, SaveAnyway, Cancel,
+        SaveAsUtf8,   // SaveEncodeError: the same file in UTF-8 (finding 2.12)
+    };
 
     struct TextBanner
     {
         TextBannerKind kind = TextBannerKind::None;
         std::string    message;
+        bool           overwriteInPlaceAvailable = false;
+        bool           confirmingRemoveReadOnly = false;   // the second step of Remove read-only and save
     };
     // The buttons a banner offers, in order. Pure.
     [[nodiscard]] std::vector<TextBannerAction> BannerActions(const TextBanner& banner);
@@ -65,7 +78,21 @@ namespace Arcane::Editor
 
     struct TextDocumentServices
     {
-        std::function<Arcane::Guid(const std::filesystem::path&)> peekGuid;   // the asset id when the file is one
+        std::function<Arcane::Guid(const std::filesystem::path&)> peekGuid;       // the asset id when the file is one
+        // Why a read-only file is probably read-only (TE6's VcsProbe). Null = "it may be under version control".
+        std::function<std::string(const std::filesystem::path&)>  readOnlyReason;
+        std::function<void(TextDocument&)>                       requestSaveAsPath;  // opens a Save As dialog that calls SaveAs
+        std::function<void(TextDocument&)>                       identityChanged;    // DocumentHost re-keys the canonical path
+        // Finding 2.16: true when ANOTHER open document holds `canonicalTarget` (the app
+        // focuses that tab); SaveAs then refuses before writing. Null = never.
+        std::function<bool(TextDocument&, const std::filesystem::path& canonicalTarget)> saveAsTargetOpenElsewhere;
+        const SaveFileOps*                                       saveOps = nullptr;  // null = the real Win32 calls
+        std::function<double()>                                  now;                // seconds; null = steady clock
+        // After EVERY successful Save / SaveAs (Retry, Save anyway, Overwrite in
+        // place, Remove read-only and save included), never after a refused one.
+        // D-R7: assigned ONLY by TE6-12's ComposeTextAfterSave (grammar reload +
+        // asset reload chained there); no other code assigns it.
+        std::function<void(TextDocument&)>                       afterSave;
     };
 
     class TextDocument final : public EditorDocument
@@ -79,6 +106,7 @@ namespace Arcane::Editor
         Arcane::Guid AssetGuid() const override { return m_guid; }
         bool Dirty() const override;
         bool Save() override;
+        SaveGestureResult RequestSave() override;
         bool WindowFocused() const override { return m_windowFocused; }
         void Draw(bool& requestClose) override;
         void NoteMoved(const std::filesystem::path& newPath) override;
@@ -109,6 +137,15 @@ namespace Arcane::Editor
         // reloads (and TE6 remembers it per file).
         bool ReopenWithEncoding(Text::TextEncoding encoding);
         void ApplyBannerAction(TextBannerAction action);
+        // Writes to `target` and makes it this document's file (identity re-keyed).
+        // With `encoding`, writes in it and makes it the document's encoding (2.12).
+        // Refused, with a note, when another tab holds `target` (2.16).
+        bool SaveAs(const std::filesystem::path& target, std::optional<Text::TextEncoding> encoding = std::nullopt);
+        // The file was changed by someone else just now (TE2-17 calls it): a save
+        // within editor.text.recentWriteSeconds asks before replacing.
+        void NoteExternalWrite();
+        void SetFollow(bool follow) noexcept { m_follow = follow; }   // TE6's Follow toggle
+        [[nodiscard]] bool Follow() const noexcept { return m_follow; }
         // TE6 (spec s5.4): Open as Text on an asset with a dedicated editor opens locked.
         void SetReadOnlyLock(bool locked);
 
@@ -143,6 +180,21 @@ namespace Arcane::Editor
         void Retitle();
         void RecomputeReadOnly();
         void DrawBanner();
+        // `as`: write in that encoding and adopt it on success (SaveAsUtf8).
+        bool SaveWith(SaveMode mode, std::optional<Text::TextEncoding> as = std::nullopt);
+        // `bytes` is the whole file as written (body + the held UTF-16 tail, `heldLen`
+        // bytes); `encoding` is adopted on success, before the stamp is synced.
+        bool HandleSaveOutcome(const SaveOutcome& out, const std::string& bytes, std::size_t heldLen,
+                               Text::TextEncoding encoding, const std::filesystem::path& target);
+        // The save transforms (one undo step each), then Text::EncodeFile in `encoding`.
+        [[nodiscard]] std::expected<std::string, Text::EncodeError> EncodeForSave(Text::TextEncoding encoding);
+        [[nodiscard]] std::string EncodeErrorMessage(const Text::EncodeError& error, Text::TextEncoding encoding) const;
+        // Adopts `encoding` after a successful save in it; says so when it changed.
+        void AdoptSavedEncoding(Text::TextEncoding encoding, const std::filesystem::path& target);
+        [[nodiscard]] std::string ReadOnlyReasonText() const;
+        [[nodiscard]] std::string HoldersMessage(const std::string& name, const std::vector<FileHolder>& holders) const;
+        [[nodiscard]] bool RecentExternalWrite() const;
+        [[nodiscard]] double Now() const;
         [[nodiscard]] std::string Name() const;
         [[nodiscard]] std::uint64_t MaxOpenBytes() const;
 
@@ -167,5 +219,8 @@ namespace Arcane::Editor
         std::string                       m_note;
         bool                              m_windowFocused = false;
         std::function<void()>             m_outsideChange;    // rev-2 A10: empty until TE5a-22 subscribes
+        std::optional<double>             m_lastExternalWrite;
+        bool                              m_follow = false;
+        bool                              m_aclNoteShown = false;
     };
 }
