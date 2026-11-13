@@ -46,6 +46,7 @@ namespace Arcane::Editor
         [[nodiscard]] std::vector<Text::Selection> Release();
         [[nodiscard]] bool Active() const noexcept { return m_mode != DragMode::None; }
         [[nodiscard]] DragMode Mode() const noexcept { return m_mode; }
+        [[nodiscard]] bool RemoveOnly() const noexcept { return m_removedOnly; }   // a Ctrl+click that removed a cursor: no drag
         [[nodiscard]] std::vector<Text::Selection> Preview() const;   // base + pending, for drawing
 
     private:

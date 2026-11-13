@@ -116,6 +116,7 @@ namespace Arcane::Editor
         EditContextProvider m_contextProvider;
         TextViewFacts   m_facts;
         TextMouseGesture m_mouse;
+        std::uint64_t    m_pressVersion = 0;   // the buffer version at Press: a drag over an edit is abandoned
         std::optional<std::pair<Text::ByteOffset, bool>> m_pendingReveal;
         std::vector<ViewColorRun> m_runs;
         std::string   m_batch;   // DrawRows' same-colour text batch, reused

@@ -298,9 +298,15 @@ namespace Arcane::Editor
     void TextEditorView::HandleMouse(const Geometry& g, bool hovered, bool /*readOnly: selection by mouse is always allowed*/)
     {
         const ImGuiIO& io = ImGui::GetIO();
+        // The gesture holds byte offsets from the press. If the buffer changed since
+        // (typing, a Follow append, a reload), they are stale: abandon the drag and let
+        // the live, edit-mapped selections stand.
+        if (m_mouse.Active() && m_model->buffer.Version() != m_pressVersion)
+            (void)m_mouse.Release();
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             Activate();
+            m_pressVersion = m_model->buffer.Version();
             // The gesture wants the primary LAST (Shift+click extends it).
             std::vector<Text::Selection> current;
             for (const Text::Selection& s : m_model->selections.All())
@@ -313,7 +319,8 @@ namespace Arcane::Editor
             return;
         if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
         {
-            AutoScroll(g, io.MousePos);
+            if (!m_mouse.RemoveOnly())
+                AutoScroll(g, io.MousePos);
             m_mouse.Drag(HitAt(g, io.MousePos), MakeMouseModel(g));
             return;
         }
