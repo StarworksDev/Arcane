@@ -32,6 +32,7 @@
 #include <Arcane/Render/GraphicsBackend.hpp>   // Arcane::GraphicsBackend / ToString (StageGpuCore's boot banner)
 #include <Arcane/Render/RenderErrorLatch.hpp>  // RenderErrorCount (the graph latch fold)
 #include <Arcane/Render/GpuInstrumentation.hpp>   // Arcane::GpuDeviceLostObserved (Run()'s exit-code tail)
+#include <Arcane/Render/Nri/BindlessTable.hpp>   // the device table the resolver's slot observer registers on
 #include <Arcane/Render/PickEmit.hpp>    // PickEntityForId (ShutdownGraphPath's --pick-probe AND pick@x,y reports)
 #include <Arcane/Render/RenderFramePacket.hpp>   // PushSceneCamera reads the extracted sprite view
 #include <Arcane/Scene/Components.hpp>   // Arcane::Identity (ShutdownGraphPath's pick@x,y readback resolution, Task 9)
@@ -154,12 +155,15 @@ bool RuntimeApp::StageRuntimeCreate(Arcane::HostBoot::BootContext& ctx)
     // Opt into a real audio device only for an INTERACTIVE run (maxFrames == 0 = run
     // until quit). The scripted "ArcaneRuntime --frames N" GPU-verify is not interactive ->
     // false -> miniaudio's device-less null backend (no real device grabbed on a CI box).
-    m_runtime.emplace(*m_process, m_config.maxFrames == 0);
+    // --print-registry is a scripted query too (it exits before any frame).
+    const bool interactive = m_config.maxFrames == 0 && !m_config.printRegistry;
+    m_runtime.emplace(*m_process, interactive);
     // The player's settings persist (settings spec s8.2): an INTERACTIVE run writes
     // the User rung's Archive values back to the per-user directory (Paths
     // GameUserDir/Config) at exit, exactly as the editor does. A scripted --frames
-    // or --headless run reads them but never writes: a verify run must not.
-    m_runtime->Core().SetUserCVarArchiving(m_config.maxFrames == 0 && !m_config.headless);
+    // or --headless run (or a --print-registry query) reads them but never
+    // writes: a verify run must not.
+    m_runtime->Core().SetUserCVarArchiving(interactive && !m_config.headless);
     // THIS EXE asks about ITS OWN caches (2026-09-16), for the same reason the
     // editor now does: VerifySharedTypeContext is inline, so ProjectBoot.cpp's
     // type_context_install stage answers for ArcaneClient.dll and no other module.
@@ -398,7 +402,28 @@ bool RuntimeApp::StageSpriteTables(Arcane::HostBoot::BootContext&)
     rs.resolveMeshAlbedoSlot = [this](const Arcane::Guid& g) -> std::uint32_t
     {
         Arcane::NriGraphContext* graph = Graph();
-        return graph ? graph->ResolveMeshAlbedoSlot(g) : 0xFFFFFFFFu;
+        return graph ? graph->AcquireMeshAlbedoSlot(g) : 0xFFFFFFFFu;   // a material's reference
+    };
+    rs.releaseMeshAlbedoRef = [this](const Arcane::Guid& g)
+    {
+        if (Arcane::NriGraphContext* graph = Graph())
+            graph->ReleaseMeshAlbedoRef(g);
+    };
+    rs.ensureAlbedoSlotObserver = [this](const void* key, const std::function<void(std::uint32_t)>& fn)
+    {
+        if (Arcane::NriGraphContext* graph = Graph())
+            if (Arcane::BindlessTable* table = graph->Device().Bindless())
+                table->SetObserver(key, fn);
+    };
+    rs.flushMeshAlbedoReleases = [this]()
+    {
+        if (Arcane::NriGraphContext* graph = Graph())
+            graph->FlushMeshAlbedoReleases();
+    };
+    rs.stampReferencedAlbedoSlots = [this]()
+    {
+        if (Arcane::NriGraphContext* graph = Graph())
+            graph->StampReferencedMeshAlbedos();
     };
     rs.invalidateMeshGeometry = [this](const Arcane::Guid& g)
     {
@@ -894,7 +919,10 @@ void RuntimeApp::MainLoop()
         // unsaved documents.
         rc.hookUser           = this;
         rc.producersIdle      = [](void* user) -> bool {
-            return static_cast<RuntimeApp*>(user)->m_shaderCompiler.IsIdle();
+            auto* app = static_cast<RuntimeApp*>(user);
+            // Plus the graph's deferred mesh/texture uploads (Plan C Task 5): the upload
+            // frame is byte-identical to the frame that queued it.
+            return app->m_shaderCompiler.IsIdle() && !(app->Graph() && app->Graph()->HasPendingUploads());
         };
         // Task 19 (ruling F16): the runtime's one world.
         rc.worlds.user        = this;
@@ -1951,6 +1979,24 @@ int RuntimeApp::Run()
     const Arcane::BootResult boot = seq.Run(&m_splashPresenter);
     if (!boot.ok)
         return boot.quitRequested ? 0 : 1;
+
+    // --print-registry (engine modularization s6, registrar survival): the
+    // booted roster as one JSON line on stdout (host logs go to stderr, so only
+    // an outer wrapper such as xvfb-run can interleave them), then the
+    // same teardown as a finished run. scripts/ci/package.sh compares the
+    // modular runtime's line with the packaged game's.
+    if (m_config.printRegistry)
+    {
+        const auto* creg = m_runtime->Registry().GetComponentRegistry();
+        if (creg)
+            std::printf("%s\n", Arcane::HostBoot::RegistryJson(*creg, m_process->SystemFactories().Entries()).c_str());
+        else
+            ARC_ERROR("--print-registry: the runtime has no component registry");
+        std::fflush(stdout);
+        Arcane::Diagnostics::RequestCleanExit();
+        Shutdown();
+        return creg ? 0 : 1;
+    }
 
     MainLoop();
 #if !defined(ARC_BUILD_DIST) && !defined(ARC_MONOLITHIC)
