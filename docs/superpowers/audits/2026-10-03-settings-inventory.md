@@ -1652,7 +1652,7 @@ Tunables inside the stores that are not already listed under the viewport and la
 | TextEditor/TextSettings.hpp | ensure final newline on save | off | SETTING | editor.text.ensureFinalNewline | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
 | TextEditor/TextSettings.hpp | trim trailing whitespace on save | off | SETTING | editor.text.trimTrailingWhitespace | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
 | TextEditor/TextSettings.hpp | external-change poll interval | 1 s | SETTING | editor.text.watchPollSeconds | TextSettings | Editor Dev | Pref-M | Live | 0.05..60 | N | spec s5.3 "debounced" (TE2-2; appends act at once, CANON D6); = editor.assets.watchPollSeconds' cadence |
-| TextEditor/TextSettings.hpp (TextFollowSettings) | replacement settle cap | 2000 ms (TE2-17 Step 3b measures) | SETTING | editor.text.follow.maxDebounceMs | TextFollowSettings | Editor Dev | Pref-M | Live | 250..60000 | N | text editor D-R10 (TE2-17): a rewrite / truncation / rotation still changing this long after it was first seen loads as it is; s8 amendment (spec rev 7) |
+| TextEditor/TextSettings.hpp (TextFollowSettings) | replacement settle cap | 2000 ms (measured: M = 39.3 ms, i7-12700K / 990 PRO, floor-clamped) | SETTING | editor.text.follow.maxDebounceMs | TextFollowSettings | Editor Dev | Pref-M | Live | 250..60000 | N | text editor D-R10 (TE2-17): a rewrite / truncation / rotation still changing this long after it was first seen loads as it is; s8 amendment (spec rev 7) |
 
 ### Existing cvars (e)
 

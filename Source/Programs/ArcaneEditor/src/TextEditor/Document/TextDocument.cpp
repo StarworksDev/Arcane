@@ -482,8 +482,10 @@ namespace Arcane::Editor
             m_banner = TextBanner{ TextBannerKind::SaveEncodeError, EncodeErrorMessage(encoded.error(), encoding) };
             return false;
         }
+        // The held tail belongs to the OWN file (bytes its writer may still complete): a
+        // Save As to another file never copies it (TE2-17 fix round 1, I1).
         const std::string noHeld;
-        const std::string& held = (encoding == m_encoding) ? m_heldRaw : noHeld;
+        const std::string& held = (ownFile && encoding == m_encoding) ? m_heldRaw : noHeld;
         const std::string bytes = *encoded + held;
         SaveRequest req;
         req.target = targetKey;   // canonical, like the open-elsewhere check (carry b)
@@ -502,6 +504,8 @@ namespace Arcane::Editor
         {
             m_lastExternalWrite.reset();   // both belong to the file we left (onto its own file, nothing was left)
             m_aclNoteShown = false;
+            m_heldRaw.clear();             // the new file holds no partial character
+            ResetSettleState();            // nor any pending replacement or banner stamp of the old one
         }
         Retitle();
         const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, targetKey);
@@ -627,6 +631,7 @@ namespace Arcane::Editor
                 SaveByRoute(SaveMode::Atomic, Text::TextEncoding::Utf8);   // finding 2.12
             break;
         case TextBannerAction::Reload:
+            m_reloadFailedAt.reset();   // the user asked: a failure is always said
             ReloadFromDisk();
             break;
         case TextBannerAction::KeepMine:
@@ -645,7 +650,7 @@ namespace Arcane::Editor
         m_path = newPath;
         m_canonical = CanonicalFilePath(newPath).value_or(newPath);
         m_pendingSaveAs.reset();   // a failed Save As's route belonged to the old identity
-        m_pendingStamp.reset();    // a replacement seen at the old path is not this one's
+        ResetSettleState();        // a replacement or banner stamp seen at the old path is not this one's
         Retitle();
     }
 
@@ -675,19 +680,22 @@ namespace Arcane::Editor
         if (m_bannerAck && SameStamp(*m_bannerAck, now) && (Dirty() || !now.exists))
             return;
         const DiskObservation seen = ObserveDisk(now);
+        const bool replacement = seen.change == DiskChange::Truncated || seen.change == DiskChange::Rewritten
+                              || seen.change == DiskChange::Deleted   || seen.change == DiskChange::Recreated;
+        // Fix round 1 (I1): m_heldRaw is the incomplete bytes past the synced end, as last
+        // observed. Growth sets it to the tail's incomplete rest (all of it when the tail is
+        // only a partial character, nothing when the writer completed it); a replacement
+        // clears it -- those bytes are no longer at our end. A save writes it back (never
+        // dropping a writer's half character) and syncs short of it.
+        if (seen.change == DiskChange::Appended)
+            m_heldRaw.assign(std::string_view(seen.tail).substr(CompleteTailLength(seen.tail, Encoding())));
+        else if (replacement)
+            m_heldRaw.clear();
         if (PartialTailOnly(seen))
-        {
-            // Rev-2 T1: only a partial character past the synced end -- no change yet. It
-            // is held like the open's held tail, so a save writes it back (never drops a
-            // writer's half character) and stays short of it.
-            m_heldRaw = seen.tail;
-            return;
-        }
+            return;   // rev-2 T1: only a partial character past the synced end -- no change yet
         // Appended (and the document's own save) act on the poll that sees them, so a
         // log written without pause still shows each poll's lines (CANON C TE2 #12).
         // A replacement acts once it has SETTLED (D-R10).
-        const bool replacement = seen.change == DiskChange::Truncated || seen.change == DiskChange::Rewritten
-                              || seen.change == DiskChange::Deleted   || seen.change == DiskChange::Recreated;
         if (replacement && !ReplacementSettled(now))
             return;
         m_pendingStamp.reset();
@@ -735,6 +743,36 @@ namespace Arcane::Editor
     bool TextDocument::UnseenChange(const DiskObservation& seen) const
     {
         return seen.change != DiskChange::None && seen.change != DiskChange::SelfSave && !PartialTailOnly(seen);
+    }
+
+    bool TextDocument::IsSaveBanner(TextBannerKind kind)
+    {
+        switch (kind)
+        {
+        case TextBannerKind::SaveFailed:
+        case TextBannerKind::SaveReadOnly:
+        case TextBannerKind::SaveAccessDenied:
+        case TextBannerKind::SaveInUse:
+        case TextBannerKind::SaveHolders:
+        case TextBannerKind::SaveRecovery:
+        case TextBannerKind::SaveEncodeError:
+            return true;
+        case TextBannerKind::None:
+        case TextBannerKind::ReadOnlyContent:
+        case TextBannerKind::ChangedOnDisk:
+        case TextBannerKind::DeletedOnDisk:
+            return false;
+        }
+        return false;
+    }
+
+    void TextDocument::ResetSettleState()
+    {
+        m_pendingStamp.reset();
+        m_pendingWindowHash.reset();
+        m_pendingSince = 0.0;
+        m_bannerAck.reset();
+        m_reloadFailedAt.reset();
     }
 
     void TextDocument::ClearDiskBanner()
@@ -791,6 +829,11 @@ namespace Arcane::Editor
             ReloadFromDisk();    // clears the disk banners and m_bannerAck itself
             break;
         case DiskAction::DirtyBanner:
+            // Fix round 1 (M1): a save banner that is up stays up (Save anyway, Retry, ...
+            // stay reachable). No m_bannerAck is taken, so the next poll after it closes
+            // shows the change.
+            if (IsSaveBanner(m_banner.kind))
+                break;
             m_pendingSaveAs.reset();   // the banner is replaced: a failed Save As's buttons go with it
             m_banner = TextBanner{ TextBannerKind::ChangedOnDisk, "'" + Name() + "' changed on disk. Reload it (your version "
                 "stays one Ctrl+Z away) or keep yours (Save then overwrites the disk)." };
@@ -799,6 +842,8 @@ namespace Arcane::Editor
             m_bannerAck = now;
             break;
         case DiskAction::DeletedBanner:
+            if (IsSaveBanner(m_banner.kind))
+                break;   // as above: shown once the save banner closes
             m_pendingSaveAs.reset();
             m_banner = TextBanner{ TextBannerKind::DeletedOnDisk, "'" + Name() + "' was deleted on disk. Save recreates it." };
             m_bannerAck = now;
@@ -857,10 +902,15 @@ namespace Arcane::Editor
         const ReadOutcome r = ReadFileShared(m_canonical, MaxOpenBytes());
         if (!r.ok)
         {
-            ShowNote(r.tooLarge ? "'" + Name() + "' grew past editor.text.openMaxMB; it was not reloaded."
-                                : "Could not reload '" + Name() + "' (Windows error " + std::to_string(r.win32Error) + ").");
+            // Fix round 1 (M2): the poll retries every second poll; say it once per disk state.
+            const FileStamp failedAt = StatFile(m_canonical);
+            if (!m_reloadFailedAt || !SameStamp(*m_reloadFailedAt, failedAt))
+                ShowNote(r.tooLarge ? "'" + Name() + "' grew past editor.text.openMaxMB; it was not reloaded."
+                                    : "Could not reload '" + Name() + "' (Windows error " + std::to_string(r.win32Error) + ").");
+            m_reloadFailedAt = failedAt;
             return;
         }
+        m_reloadFailedAt.reset();
         NotifyOutsideChange();   // rev-2 A10: before ReloadExternal (vim ends an open Insert transaction)
         // DecodeHolding (carry a): a UTF-16 file caught mid-write (a trailing lone high
         // surrogate or stray byte) holds that tail instead of turning read-only; a Reopen

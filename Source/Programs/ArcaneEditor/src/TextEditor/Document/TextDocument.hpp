@@ -257,6 +257,12 @@ namespace Arcane::Editor
         // HashBytes of the 4 KB before `stamp`'s end as the file holds them NOW.
         [[nodiscard]] std::optional<std::uint64_t> WindowHashBefore(const FileStamp& stamp) const;
         void ClearDiskBanner();   // the ChangedOnDisk / DeletedOnDisk banner and m_bannerAck, once the buffer took the change
+        // A banner a save raised (its buttons save, or it reports a refused save). A poll's
+        // disk banner never replaces one (fix round 1, M1).
+        [[nodiscard]] static bool IsSaveBanner(TextBannerKind kind);
+        // The pending replacement, the banner stamp and the failed-reload stamp: all of them
+        // describe one file's disk states (NoteMoved, a Save As to another file).
+        void ResetSettleState();
         // D-R10 (Review Focus F1 c): before a save of a CLEAN buffer to its own file, take
         // in any external change it has not seen (an append lands, a replacement not yet
         // settled reloads), so Ctrl+S never writes old text over a writer's lines.
@@ -295,5 +301,6 @@ namespace Arcane::Editor
         std::optional<FileStamp>          m_bannerAck;           // the disk state the dirty / deleted banner showed (D-R10); m_synced is untouched by banners
         double                            m_pollElapsed = 0.0;
         std::uint64_t                     m_appendCount = 0;
+        std::optional<FileStamp>          m_reloadFailedAt;      // the disk state a failed reload last said so for (M2)
     };
 }

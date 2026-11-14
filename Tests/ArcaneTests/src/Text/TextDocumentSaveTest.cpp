@@ -407,9 +407,10 @@ TEST_CASE("text save flow: afterSave runs after every successful Save and Save A
     CHECK(seen == *CanonicalFilePath(target));              // called with the new identity in place
 }
 // TE2-15 carry (a): a UTF-16 file cut inside a surrogate pair keeps its raw held tail on
-// EVERY save path -- here the overwrite-in-place banner route, Save As, and the save
-// transforms -- and the synced stamp stays short of the tail.
-TEST_CASE("text save flow: the held UTF-16 tail is written back by overwrite in place, Save As and after the transforms", "[text-doc]")
+// every save of its OWN file -- here the overwrite-in-place banner route and the save
+// transforms -- and the synced stamp stays short of the tail. Save As to another file
+// does not carry it (TE2-17 fix round 1, I1).
+TEST_CASE("text save flow: the held UTF-16 tail is written back by overwrite in place and after the transforms, never to a Save As copy", "[text-doc]")
 {
     const ScratchDir s("arcane-te2-flow-held");
     const std::filesystem::path p = s.dir / "held.log";
@@ -434,21 +435,28 @@ TEST_CASE("text save flow: the held UTF-16 tail is written back by overwrite in 
     CHECK(doc->Synced().stamp.size == first.size() - stub.size());
     CHECK(doc->Synced().selfSave.size == first.size());
 
-    // Save As, with the final-newline transform on: the tail follows the body to the new file.
+    // A plain save with the final-newline transform on keeps it after the transformed body.
     const Arcane::Test::ScopedCodeLayer layer;
     const Arcane::Test::ScopedCodeRung eol("editor.text.ensureFinalNewline", Arcane::CVarValue::Bool(true));
     Type(*doc, 2, "c");
-    const std::filesystem::path q = s.dir / "copy.log";
-    CHECK(doc->SaveAs(q));
+    CHECK(doc->Save());
     const std::string second = std::string("\xFF\xFE" "a\0" "b\0" "c\0" "\n\0", 10) + stub;
-    CHECK(Read(q) == second);
-    CHECK(Read(p) == first);
+    CHECK(Read(p) == second);
     CHECK(doc->Synced().stamp.size == second.size() - stub.size());
 
-    // A plain save after the transforms keeps it too.
+    // TE2-17 fix round 1 (I1): the held tail belongs to the OWN file -- bytes a writer of
+    // that file may still complete. Save As to another file never copies it, and the copy
+    // then has nothing held.
     Type(*doc, 3, "d");
+    const std::filesystem::path q = s.dir / "copy.log";
+    CHECK(doc->SaveAs(q));
+    const std::string third = std::string("\xFF\xFE" "a\0" "b\0" "c\0" "d\0" "\n\0", 12);
+    CHECK(Read(q) == third);
+    CHECK(Read(p) == second);
+    CHECK(doc->Synced().stamp.size == third.size());
+    Type(*doc, 4, "e");
     CHECK(doc->Save());
-    CHECK(Read(q) == std::string("\xFF\xFE" "a\0" "b\0" "c\0" "d\0" "\n\0", 12) + stub);
+    CHECK(Read(q) == std::string("\xFF\xFE" "a\0" "b\0" "c\0" "d\0" "e\0" "\n\0", 14));
 }
 
 // Fix round 1 (I1): the buttons of a banner raised by a FAILED Save As save to THAT target.

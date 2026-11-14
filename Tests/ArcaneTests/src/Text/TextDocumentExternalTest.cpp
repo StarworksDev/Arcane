@@ -788,3 +788,121 @@ TEST_CASE("external change: a reload drops a failed Save As's target", "[text-do
     CHECK(asked == doc->CanonicalPath());                    // ...this document's own file, not the old target
 }
 #endif   // _WIN32
+
+// Fix round 1 (I1): m_heldRaw is "the incomplete bytes past the synced end, as last
+// observed" -- an append sets it to the tail's incomplete rest, a replacement clears it,
+// and a Save As elsewhere never carries it.
+TEST_CASE("external change: a held partial UTF-8 byte completed under the dirty banner is not saved again", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-ext-heldutf8dirty");
+    const std::filesystem::path p = s.dir / "game.log";
+    WriteAll(p, "a\n");
+    double clock = 0.0;
+    TextDocumentServices services;
+    services.now = [&] { return clock; };
+    auto doc = OpenOrFail(p, services);
+    Type(*doc, 0, "x");
+    AppendAll(p, "\xE2");                                   // the first byte of U+20AC
+    doc->PollDisk();
+    CHECK(doc->Banner().kind == TextBannerKind::None);       // a partial character is no change yet
+    AppendAll(p, "\x82\xAC\n");                             // the writer completes it
+    doc->PollDisk();
+    REQUIRE(doc->Banner().kind == TextBannerKind::ChangedOnDisk);
+    doc->ApplyBannerAction(A::KeepMine);
+    clock += 3600.0;
+    CHECK(doc->Save());                                      // Keep mine: the save overwrites the disk on purpose
+    CHECK(Read(p) == "xa\n");                                // no stray 0xE2 after the body
+    CHECK(doc->Synced().stamp.size == 3u);
+    CHECK(SameStamp(doc->Synced().stamp, StatFile(p)));
+    Type(*doc, 0, "y");
+    CHECK(doc->Save());
+    CHECK(Read(p) == "yxa\n");                               // and none on any later save
+}
+
+TEST_CASE("external change: a held partial byte goes with a deleted file -- Save recreates it without it", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-ext-helddeleted");
+    const std::filesystem::path p = s.dir / "game.log";
+    WriteAll(p, "a\n");
+    auto doc = OpenOrFail(p);
+    AppendAll(p, "\xE2");
+    doc->PollDisk();                                         // held
+    std::filesystem::remove(p);
+    Settle(*doc);
+    REQUIRE(doc->Banner().kind == TextBannerKind::DeletedOnDisk);
+    Type(*doc, 0, "x");
+    CHECK(doc->Save());
+    CHECK(Read(p) == "xa\n");
+}
+
+TEST_CASE("external change: Save As to another file never copies a held partial character", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-ext-heldsaveas");
+    const std::filesystem::path p = s.dir / "game.log";
+    const std::filesystem::path q = s.dir / "copy.log";
+    WriteAll(p, "a\n");
+    auto doc = OpenOrFail(p);
+    AppendAll(p, "\xE2");
+    doc->PollDisk();                                         // held for the OWN file only
+    Type(*doc, 0, "x");
+    CHECK(doc->SaveAs(q));
+    CHECK(Read(q) == "xa\n");
+    CHECK(doc->Synced().stamp.size == 3u);
+    Type(*doc, 0, "y");
+    CHECK(doc->Save());
+    CHECK(Read(q) == "yxa\n");                               // nor does a later save of the copy
+    CHECK(Read(p) == "a\n\xE2");                             // the original is untouched
+}
+
+// Fix round 1 (M1): growth seen while a save banner is up never replaces it -- Save
+// anyway stays reachable; the change shows once that banner closes.
+TEST_CASE("external change: a save banner stays up while the followed file grows; the change shows once it closes", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-ext-savebannerstays");
+    const std::filesystem::path p = s.dir / "game.log";
+    WriteAll(p, "line 1\n");
+    auto doc = OpenOrFail(p);
+    doc->SetFollow(true);
+    Type(*doc, 0, "mine ");
+    REQUIRE(doc->RequestSave() == SaveGestureResult::Deferred);
+    REQUIRE(doc->Banner().kind == TextBannerKind::SaveHolders);
+    AppendAll(p, "line 2\n");
+    doc->PollDisk();
+    CHECK(doc->Banner().kind == TextBannerKind::SaveHolders);
+    doc->ApplyBannerAction(A::SaveAnyway);
+    CHECK_FALSE(doc->Dirty());
+    CHECK(Read(p) == "mine line 1\n");
+
+    Type(*doc, 0, "more ");
+    REQUIRE(doc->RequestSave() == SaveGestureResult::Deferred);
+    AppendAll(p, "line 3\n");
+    doc->PollDisk();
+    CHECK(doc->Banner().kind == TextBannerKind::SaveHolders);
+    doc->ApplyBannerAction(A::Cancel);
+    CHECK(doc->Banner().kind == TextBannerKind::None);
+    doc->PollDisk();
+    CHECK(doc->Banner().kind == TextBannerKind::ChangedOnDisk);
+}
+
+// Fix round 1 (M2): a reload that cannot read the file says so once per disk state,
+// not on every second poll.
+TEST_CASE("external change: a failed reload says so once per disk state", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-ext-reloadnote");
+    const std::filesystem::path p = s.dir / "big.log";
+    WriteAll(p, "small\n");
+    auto doc = OpenOrFail(p);
+    Arcane::Test::SkipIfCompiledOut("editor.text.openMaxMB");   // R3-11: Dev, compiled out of Dist
+    const Arcane::Test::ScopedCodeRung limit("editor.text.openMaxMB", Arcane::CVarValue::UInt32(1u));
+    WriteAll(p, std::string(2u * 1024u * 1024u, 'a'));
+    Settle(*doc);
+    CHECK(doc->Note().find("openMaxMB") != std::string::npos);
+    CHECK(TextOf(*doc) == "small\n");
+    doc->ShowNote("");
+    for (int i = 0; i < 3; ++i)
+        Settle(*doc);
+    CHECK(doc->Note().empty());                              // the same disk state: not said again
+    WriteAll(p, std::string(3u * 1024u * 1024u, 'b'));       // a new state
+    Settle(*doc);
+    CHECK(doc->Note().find("openMaxMB") != std::string::npos);
+}
