@@ -39,8 +39,11 @@ namespace Arcane::Editor
     void DocumentHost::IndexCanonical(EditorDocument* doc)
     {
         const std::filesystem::path c = doc->CanonicalPath();
-        if (!c.empty())
-            m_byCanonical[c.native()] = doc;
+        if (c.empty())
+            return;
+        const auto [it, inserted] = m_byCanonical.try_emplace(c.native(), doc);
+        if (!inserted && it->second != doc)
+            ARC_WARN("DocumentHost: two open documents report the canonical path '{}'; the first keeps the key", c.string());
     }
 
     void DocumentHost::UnindexCanonical(const EditorDocument* doc)

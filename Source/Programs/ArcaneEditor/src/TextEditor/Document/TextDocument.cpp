@@ -666,6 +666,8 @@ namespace Arcane::Editor
     {
         m_path = newPath;
         m_canonical = CanonicalFilePath(newPath).value_or(newPath);
+        if (m_pendingSaveAs && IsSaveBanner(m_banner.kind))
+            m_banner = {};         // the failed Save As's banner names the old target: route and banner go together
         m_pendingSaveAs.reset();   // a failed Save As's route belonged to the old identity
         ResetSettleState();        // a replacement or banner stamp seen at the old path is not this one's
         Retitle();

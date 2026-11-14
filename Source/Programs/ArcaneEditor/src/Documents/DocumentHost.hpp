@@ -10,7 +10,7 @@
 #include "Documents/EditorDocument.hpp"
 
 #include <Arcane/Guid.hpp>
-#include <Arcane/Text/Core/Rope.hpp>
+#include <Arcane/Text/Core/TextTypes.hpp>
 
 #include <filesystem>
 #include <functional>
@@ -55,13 +55,17 @@ namespace Arcane::Editor
         // document's coalesce keys, cancelling its in-flight work; review m4).
         void RegisterFactory(std::string extension, OpenFactory factory,
                              PeekGuid peek = nullptr);
-        // Open a path through its extension's factory. Focus-not-reopen: when a
-        // document with the same asset Guid is already open, returns it instead
-        // and calls its NoteReopened() (an explicit open re-selects its page).
-        // Null when no factory matches or the factory fails.
+        // Open a path. Order: a document already open under the path's CANONICAL key
+        // (any spelling; text documents, spec s5.3) is focused; else the extension's
+        // factory; else the fallback factory when its `claims` takes the path.
+        // Focus-not-reopen: when a document with the same asset Guid is already open,
+        // returns it instead and calls its NoteReopened() (an explicit open
+        // re-selects its page). Null when nothing claims the path or the factory fails.
         EditorDocument* OpenPath(const std::filesystem::path& path);
-        // True when an extension factory would take `path` (RegisterFactory's
-        // lowercase match) -- the Problems router's "has an editor" fact.
+        // True when an extension factory (RegisterFactory or RegisterTextFactory,
+        // lowercase match) or the fallback's `claims` would take `path` -- the
+        // Problems router's "has an editor" fact. For "a dedicated editor takes it"
+        // read HasDedicatedFactory.
         [[nodiscard]] bool HasFactory(const std::filesystem::path& path) const;
         // A TEXT route for `extension` (TE2-20's explicit text extensions): registered
         // exactly like RegisterFactory (OpenPath and HasFactory take it), but it is

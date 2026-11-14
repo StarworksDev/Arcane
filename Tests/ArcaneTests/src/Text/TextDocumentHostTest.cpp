@@ -3,6 +3,16 @@
 // (CANON B8) on a real document.
 #include <catch2/catch_test_macros.hpp>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 #include <Arcane/Text/Core/TextCommands.hpp>
 #include "Documents/DocumentHost.hpp"
 #include "TextEditor/Document/TextDocument.hpp"
@@ -208,13 +218,6 @@ TEST_CASE("text document: GoTo clamps to the buffer and leaves one cursor there;
 }
 
 #if defined(_WIN32)   // the read-only Save As target is set through the Win32 attribute
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 
 // Carry (TE2-16/17): a move resets the whole settle state and the pending Save As route.
 // The re-key goes DocumentHost::NoteAssetMoved -> EditorDocument::NoteMoved (TextDocument's
@@ -277,17 +280,12 @@ TEST_CASE("text document: a DocumentHost re-key drops the pending replacement an
     CHECK(host.FindByCanonicalPath(doc->CanonicalPath()) == doc);
     CHECK(host.OpenPath(b) == doc);                       // any spelling of the new path focuses the one tab
 
+    // The failed Save As's banner went with its route: nothing on screen names the old target.
+    CHECK(doc->Banner().kind == TextBannerKind::None);
+
     // The next poll of the new path is a FIRST sighting: the old path's pending state is gone.
     doc->PollDisk();
     CHECK(doc->Buffer().Text().ToString() == "a\n");
-    CHECK(doc->Banner().kind == TextBannerKind::SaveReadOnly);
-
-    // No stale banner button reaches the old Save As target: the prompt is about this document's own file.
-    asked.clear();
-    doc->ApplyBannerAction(TextBannerAction::RemoveReadOnlyAndSave);
-    CHECK(asked == doc->CanonicalPath());
-    CHECK(doc->Banner().message.find("b.txt") != std::string::npos);
-    CHECK(doc->Banner().message.find("ro.txt") == std::string::npos);
 
     // The second poll of the new path settles the replacement.
     doc->PollDisk();
@@ -296,6 +294,69 @@ TEST_CASE("text document: a DocumentHost re-key drops the pending replacement an
     std::ifstream in(ro, std::ios::binary);
     std::string roBytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     CHECK(roBytes == "ro\n");                              // the failed Save As target was never written
+    CHECK((::GetFileAttributesW(ro.c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
+}
+
+// Review I1: a move clears the failed Save As's banner with its route, so a button of the
+// confirming "remove read-only and save" step cannot act on the document's own file.
+TEST_CASE("text document: a re-key during the remove-read-only confirmation leaves every file alone", "[text-doc][editor]")
+{
+    const std::filesystem::path dir = std::filesystem::temp_directory_path() / "arcane-te2-19-rekey-confirm";
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+    std::filesystem::create_directories(dir);
+    const std::filesystem::path a = dir / "a.txt";
+    const std::filesystem::path b = dir / "b.txt";
+    const std::filesystem::path ro = dir / "ro.txt";
+    std::ofstream(a, std::ios::binary) << "a\n";
+    std::ofstream(ro, std::ios::binary) << "ro\n";
+    REQUIRE(::SetFileAttributesW(ro.c_str(), FILE_ATTRIBUTE_READONLY));
+    REQUIRE(::SetFileAttributesW(a.c_str(), FILE_ATTRIBUTE_READONLY));   // the moved file: a stray save would fail or change it
+    struct Cleanup
+    {
+        std::filesystem::path dir, a, b, ro;
+        ~Cleanup()
+        {
+            ::SetFileAttributesW(ro.c_str(), FILE_ATTRIBUTE_NORMAL);
+            ::SetFileAttributesW(a.c_str(), FILE_ATTRIBUTE_NORMAL);
+            ::SetFileAttributesW(b.c_str(), FILE_ATTRIBUTE_NORMAL);
+            std::error_code e;
+            std::filesystem::remove_all(dir, e);
+        }
+    } const cleanup{ dir, a, b, ro };
+
+    const Arcane::Guid id = Arcane::Guid::Generate();
+    TextDocumentServices services;
+    services.peekGuid = [&](const std::filesystem::path&) { return id; };
+    services.readOnlyReason = [](const std::filesystem::path&) { return std::string("locked"); };
+    std::string error;
+    std::unique_ptr<TextDocument> owned = TextDocument::Open(a, services, error);
+    INFO(error);
+    REQUIRE(owned != nullptr);
+    TextDocument* doc = owned.get();
+    DocumentHost host;
+    host.SetPathCanonicalizer([](const std::filesystem::path& p) { return CanonicalFilePath(p).value_or(p); });
+    host.Add(std::move(owned));
+
+    CHECK_FALSE(doc->SaveAs(ro));
+    REQUIRE(doc->Banner().kind == TextBannerKind::SaveReadOnly);
+    doc->ApplyBannerAction(TextBannerAction::RemoveReadOnlyAndSave);
+    REQUIRE(doc->Banner().confirmingRemoveReadOnly);
+
+    std::filesystem::rename(a, b);
+    host.NoteAssetMoved(id, b);
+    CHECK(doc->Banner().kind == TextBannerKind::None);
+    doc->ApplyBannerAction(TextBannerAction::ConfirmRemoveReadOnly);
+    doc->ApplyBannerAction(TextBannerAction::Retry);
+
+    const auto slurp = [](const std::filesystem::path& p)
+    {
+        std::ifstream in(p, std::ios::binary);
+        return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    };
+    CHECK(slurp(b) == "a\n");
+    CHECK((::GetFileAttributesW(b.c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
+    CHECK(slurp(ro) == "ro\n");
     CHECK((::GetFileAttributesW(ro.c_str()) & FILE_ATTRIBUTE_READONLY) != 0);
 }
 #endif   // _WIN32
