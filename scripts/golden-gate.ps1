@@ -20,7 +20,7 @@
 # it is the gate that covers what an agent actually runs. Do not let a green
 # [gpu][golden] Catch2 run stand in for a green run of this script.
 #
-# Fourteen combinations, no --bless:
+# Sixteen combinations, no --bless:
 #   ArcaneRuntime --backend dx12    --compare runtime-scene
 #   ArcaneRuntime --backend vulkan  --compare runtime-scene
 #   ArcaneEditor  --backend dx12    --compare editor-ui
@@ -35,6 +35,8 @@
 #   ArcaneEditor  --backend vulkan  --compare editor-asset-page     --select-asset <textures/uv_marker.png>
 #   ArcaneEditor  --backend dx12    --compare editor-material-page  --open-asset <materials/reference_mesh.arcmat>
 #   ArcaneEditor  --backend vulkan  --compare editor-material-page  --open-asset <materials/reference_mesh.arcmat>
+#   ArcaneEditor  --backend dx12    --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3
+#   ArcaneEditor  --backend vulkan  --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3
 #
 # THE VERDICT IS `exitReason` OUT OF THE REPORT JSON, NEVER THE RAW PROCESS
 # EXIT CODE ALONE (Source/Programs/ArcaneEditor/src/main.cpp's own exit-code table names the
@@ -323,7 +325,7 @@ function Exit-GateRefusal {
 #                          Errored branch's own comment.
 #     Passed            -- the ordinary green run
 #
-# ---- The combinations ($combos.Count lanes; fourteen today). ----
+# ---- The combinations ($combos.Count lanes; sixteen today). ----
 # ExpectedLevel: which reference this lane is SUPPOSED to resolve against.
 # Nothing in the report can infer this -- a resolvedLevel of "shared" looks
 # identical whether that was the design or an oversight -- so it is declared
@@ -373,6 +375,10 @@ $combos = @(
     @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-asset-page';    Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--select-asset', 'd7f389fd-f687-407d-b9d7-9753eb6b0258'); SelfTestExpect = 'Failed' }
     @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-material-page'; Backend = 'dx12';   ExpectedLevel = 'shared'; ExtraArgs = @('--open-asset', '7e5a0010-0010-4010-8010-000000000010'); SelfTestExpect = 'Green' }
     @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-material-page'; Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--open-asset', '7e5a0010-0010-4010-8010-000000000010'); SelfTestExpect = 'Green' }
+    # editor-text-doc (text editor TE2-21): a text document opened by path at line 3 -- the
+    # document tab covers the viewport node, so the self-test's broken boot scene stays out of it.
+    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'dx12';   ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3'); SelfTestExpect = 'Green' }
+    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3'); SelfTestExpect = 'Green' }
     # THE F3 CULL/BLEND LANES (F3 plan 2 T6, spec s9). The boot scene cannot
     # express what plan 2 shipped -- it carries no masked, transparent or
     # two-sided material at all -- so these two render a FIXTURE scene instead,
@@ -432,10 +438,12 @@ $script:ReportSchemaMin = 3
 # inspector-filters arc added `inspector.instances` [{id, excluded, source}];
 # 13 since the node page + editor upgrades phase added `documents` [{guid,
 # kind, name, compile, preview, image}]; 14 since the settings arc's S6 gate
-# added `cvarSets` [{name, value}] (VerifyReport::kSchemaVersion).
+# added `cvarSets` [{name, value}]; 15 since the text editor's TE2-21 added
+# `textDocuments` [{path, name, lines, encoding, eol, dirty, readOnly, caretRow,
+# caretCol, firstVisibleRow}] (VerifyReport::kSchemaVersion).
 # -SelfTest is what makes this a failure rather than a hope if the two halves
 # ever drift again.
-$script:ReportSchemaMax = 14
+$script:ReportSchemaMax = 15
 # Green SATISFIES the gate. Skipped is deliberately absent: it does not fail a
 # gate, but it must not count toward "at least one lane passed" either, or an
 # all-skipped run reports success having verified nothing.

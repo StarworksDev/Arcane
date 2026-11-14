@@ -11,6 +11,7 @@
 #include "TextEditor/Document/TextDocument.hpp"
 
 #include <Arcane/Guid.hpp>
+#include <Arcane/Host/VerifyReport.hpp>
 
 #include <filesystem>
 #include <functional>
@@ -52,4 +53,10 @@ namespace Arcane::Editor
     // character column on its buffer (CharColumnToByteColumn) and RevealPoints the
     // byte point; any other document gets the point as parsed. Null when nothing opens it.
     EditorDocument* OpenAtPathAndPoint(DocumentHost& host, const PathAndPoint& at);
+
+    // The report's line-ending id: "lf" | "crlf" | "cr". (The encoding id is
+    // TE1-11's Text::EncodingId -- one list, no second spelling here.)
+    [[nodiscard]] const char* TextEolId(Text::Eol eol);
+    // What the verify report says about one open text document (its textDocuments entry, TE2-21).
+    [[nodiscard]] Arcane::VerifyReport::TextDocumentFacts TextReportFacts(TextDocument& doc);
 }

@@ -165,6 +165,8 @@ namespace Arcane
                                "(empty = select)").Choices({ "select", "move", "rotate", "scale" });
         cli.Option("open-asset", "", "editor only: open the document for this asset Guid at boot, "
                                      "as the Asset Browser would (empty = none)");
+        cli.Option("open-path", "", "editor only: open this file at boot through the text editor, "
+                                    "path[:line[:col]] (empty = none)");
         cli.Option("select-asset", "", "editor only: select this asset guid in the Asset Browser at boot (its page shows in the Assets Inspector)");
         cli.Option("select-in-document", "", "editor only, with --open-asset: select this path inside "
                                              "the opened document, e.g. Player/Jump (empty = none)");
@@ -281,6 +283,7 @@ namespace Arcane
         cfg.viewMode       = r.Get("view-mode");   // Choices() already refused every other spelling
         cfg.selectName     = r.Get("select-name");
         cfg.openAsset      = r.Get("open-asset");
+        cfg.openPath       = r.Get("open-path");
         cfg.selectAsset    = r.Get("select-asset");
         cfg.selectInDocument = r.Get("select-in-document");
         cfg.tool           = r.Get("tool");        // Choices() already refused every other spelling

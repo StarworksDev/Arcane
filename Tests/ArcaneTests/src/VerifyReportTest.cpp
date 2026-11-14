@@ -73,7 +73,7 @@ TEST_CASE("verify: a brightness probe reads the capture and lands in the JSON", 
     // package, which parses this file without linking the engine -- so the
     // version is part of the contract, not decoration -- bumped to 2 by
     // Task 8's --compare/--bless block.
-    CHECK(doc["schemaVersion"] == 14);
+    CHECK(doc["schemaVersion"] == 15);
     CHECK(doc["backend"] == "D3D12");
     CHECK(doc["mode"] == "headless");
     CHECK(doc["framesRendered"] == 5);
@@ -734,7 +734,7 @@ TEST_CASE("verify: WriteTo round-trips through disk", "[verify]")
     in.close();
 
     const auto doc = nlohmann::json::parse(contents.str());
-    CHECK(doc["schemaVersion"] == 14);
+    CHECK(doc["schemaVersion"] == 15);
     CHECK(doc["framesRendered"] == 3);
 
     std::remove(path.c_str());
@@ -758,7 +758,7 @@ TEST_CASE("verify: the report schema is version 6 once settle facts exist", "[ve
     Arcane::VerifyReport r;
     r.SetRun("dx12", 60, "frames-complete");
     const auto doc = nlohmann::json::parse(r.ToJson());
-    CHECK(doc["schemaVersion"] == 14);
+    CHECK(doc["schemaVersion"] == 15);
 }
 
 TEST_CASE("verify: a run with no --compare emits NO compare block", "[verify]")
@@ -855,7 +855,7 @@ TEST_CASE("verify report: schemaVersion 9 carries settle facts and the headless 
                 /*captureFailed=*/false);
     const auto doc = nlohmann::json::parse(r.ToJson());
 
-    CHECK(doc["schemaVersion"] == 14);
+    CHECK(doc["schemaVersion"] == 15);
     // The MODE's machine-readable name, in the mode's own word. Changed on this
     // bump because a schemaVersion bump is exactly when a wire value may change.
     CHECK(doc["mode"] == "headless");
@@ -960,12 +960,12 @@ TEST_CASE("verify report: captureFailed alone is not a verdict", "[verify]")
     CHECK_FALSE(doc.contains("settleBailReason"));
 }
 
-TEST_CASE("verify report: schemaVersion is 14 and declares a supported range", "[host][verify]")
+TEST_CASE("verify report: schemaVersion is 15 and declares a supported range", "[host][verify]")
 {
     // A RANGE plus a predicate, not a bare number: a consumer across the
     // Servitor boundary can then say "I understand 3..10" rather than "I
     // understand 10", and an unreadable result can be marked deliberately.
-    STATIC_REQUIRE(Arcane::VerifyReport::kSchemaVersion == 14);
+    STATIC_REQUIRE(Arcane::VerifyReport::kSchemaVersion == 15);
     STATIC_REQUIRE(Arcane::VerifyReport::kOldestSupportedSchemaVersion == 3);
     CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(3));
     CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(4));
@@ -979,14 +979,15 @@ TEST_CASE("verify report: schemaVersion is 14 and declares a supported range", "
     CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(12));
     CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(13));
     CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(14));
+    CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(15));
     CHECK_FALSE(Arcane::VerifyReport::IsSupportedSchemaVersion(2));
-    CHECK_FALSE(Arcane::VerifyReport::IsSupportedSchemaVersion(15));
+    CHECK_FALSE(Arcane::VerifyReport::IsSupportedSchemaVersion(16));
     CHECK_FALSE(Arcane::VerifyReport::IsSupportedSchemaVersion(0));
 
     Arcane::VerifyReport r;
     r.SetRun("D3D12", 60, "frames-complete");
     const auto j = nlohmann::json::parse(r.ToJson());
-    CHECK(j.at("schemaVersion").get<int>() == 14);
+    CHECK(j.at("schemaVersion").get<int>() == 15);
 }
 
 TEST_CASE("verify report: compare carries maxLocalDifference", "[host][verify]")
@@ -1022,7 +1023,7 @@ TEST_CASE("schema 5: compare block carries triedPaths in try order", "[host][ver
                  { "Verify/References/vulkan/runtime-scene.png",
                    "Verify/References/runtime-scene.png" });
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j["compare"]["triedPaths"].size() == 2);
     REQUIRE(j["compare"]["triedPaths"][0].get<std::string>()
             == "Verify/References/vulkan/runtime-scene.png");
@@ -1043,7 +1044,7 @@ TEST_CASE("schema 6: worlds carries one entry per live world, in host order", "[
     r.SetRun("vulkan", 60, "frames-complete");
     r.SetWorlds({ { "Client", false, 3, 2 }, { "DedicatedServer", true, 3, 3 } });
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("worlds"));
     REQUIRE(j["worlds"].size() == 2);
     CHECK(j["worlds"][0].at("role") == "Client");
@@ -1071,7 +1072,7 @@ TEST_CASE("schema 7: viewMode carries the editor camera's resolved mode, absent 
     r.SetRun("D3D12", 60, "frames-complete");
     r.SetViewMode("perspective");
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("viewMode"));
     CHECK(j.at("viewMode") == "perspective");
 
@@ -1113,7 +1114,7 @@ TEST_CASE("schema 10: foreignModules carries the process's matched overlay modul
     r.SetForeignModules(found);
 
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("foreignModules"));
     REQUIRE(j["foreignModules"].is_array());
     REQUIRE(j["foreignModules"].size() == 3);
@@ -1159,7 +1160,7 @@ TEST_CASE("schema 11: inspector carries the source and breadcrumb the editor's I
     r.SetRun("dx12", 1, "frames-complete");
     r.SetInspector("Player.arcinput", "Player.arcinput > Player > Jump");
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("inspector"));
     CHECK(j["inspector"].at("source") == "Player.arcinput");
     CHECK(j["inspector"].at("breadcrumb") == "Player.arcinput > Player > Jump");
@@ -1178,7 +1179,7 @@ TEST_CASE("schema 12: inspector.instances carries each instance's id, exclusions
                      { 1, { "scene", "input-actions", "material", "sprite", "mesh" }, "Assets", "Assets > uv_marker.png" },
                      { 2, {}, "", "" } });
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("inspector"));
     CHECK(j["inspector"].at("source") == "Assets");
     REQUIRE(j["inspector"].contains("instances"));
@@ -1220,7 +1221,7 @@ TEST_CASE("schema 13: documents carries each preview document's guid, kind, name
         { "7e5a0010-0010-4010-8010-000000000010", "material", "ReferenceCubeMaterial", "not-compiled-here", "no-device", false },
     });
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("documents"));
     const auto& d = j["documents"];
     REQUIRE(d.is_array());
@@ -1268,7 +1269,7 @@ TEST_CASE("schema 14: cvarSets echoes each --set name with the PUBLISHED value, 
     r.SetRun("dx12", 1, "frames-complete");
     r.SetCVarSets(Arcane::VerifyReport::EchoCVarSets({ "s6gatereport.count=7", "s6gatereport.missing=1", "no-equals-sign" }));
     const auto j = nlohmann::json::parse(r.ToJson());
-    REQUIRE(j["schemaVersion"].get<int>() == 14);
+    REQUIRE(j["schemaVersion"].get<int>() == 15);
     REQUIRE(j.contains("cvarSets"));
     REQUIRE(j["cvarSets"].size() == 2);   // the malformed item is skipped
     CHECK(j["cvarSets"][0].at("name") == "s6gatereport.count");
@@ -1285,4 +1286,32 @@ TEST_CASE("schema 14: cvarSets echoes each --set name with the PUBLISHED value, 
     CHECK_FALSE(nlohmann::json::parse(silent.ToJson()).contains("cvarSets"));
 
     reg.ClearRung(h, Arcane::SetBy::CommandLine);
+}
+
+// ---- Text editor TE2-21: the schemaVersion that added `textDocuments` ----
+TEST_CASE("verify report: textDocuments carries each open text document's facts; absent when never set", "[host][verify]")
+{
+    Arcane::VerifyReport r;
+    r.SetRun("dx12", 1, "frames-complete");
+    r.SetTextDocuments({ { "C:/p/Verify/Text/witness-sample.md", "witness-sample.md", "utf-8", "lf", 11, 2, 0, 0, false, false } });
+    const auto j = nlohmann::json::parse(r.ToJson());
+    REQUIRE(j["schemaVersion"].get<int>() == Arcane::VerifyReport::kSchemaVersion);
+    CHECK(Arcane::VerifyReport::IsSupportedSchemaVersion(Arcane::VerifyReport::kSchemaVersion - 1));   // the previous schema stays readable
+    REQUIRE(j.contains("textDocuments"));
+    const auto& d = j["textDocuments"];
+    REQUIRE(d.size() == 1);
+    CHECK(d[0].at("path") == "C:/p/Verify/Text/witness-sample.md");
+    CHECK(d[0].at("name") == "witness-sample.md");
+    CHECK(d[0].at("encoding") == "utf-8");
+    CHECK(d[0].at("eol") == "lf");
+    CHECK(d[0].at("lines") == 11);
+    CHECK(d[0].at("caretRow") == 2);
+    CHECK(d[0].at("caretCol") == 0);
+    CHECK(d[0].at("firstVisibleRow") == 0);
+    CHECK(d[0].at("dirty") == false);
+    CHECK(d[0].at("readOnly") == false);
+
+    Arcane::VerifyReport none;
+    none.SetRun("dx12", 1, "frames-complete");
+    CHECK_FALSE(nlohmann::json::parse(none.ToJson()).contains("textDocuments"));
 }

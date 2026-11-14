@@ -228,6 +228,12 @@ int Arcane::RuntimeHost::Run(int argc, char** argv, const PackageInfo* package)
                              "documents). Use ArcaneEditor.exe.\n");
         return 2;
     }
+    if (!parsed.config->openPath.empty())
+    {
+        std::fprintf(stderr, "error: --open-path is an EDITOR-only flag (this host has no "
+                             "documents). Use ArcaneEditor.exe.\n");
+        return 2;
+    }
     if (!parsed.config->selectInDocument.empty())
     {
         std::fprintf(stderr, "error: --select-in-document is an EDITOR-only flag (this host has no "

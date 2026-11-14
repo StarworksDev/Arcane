@@ -240,8 +240,13 @@ namespace Arcane
         // a name no cvar answers to), so a witness asserts that its --set
         // landed instead of only that no warning was logged. Absent unless
         // the host set it; 13 remains readable.
+        //
+        // 15: textDocuments (text editor TE2-21) -- one {path, name, lines,
+        // encoding, eol, dirty, readOnly, caretRow, caretCol, firstVisibleRow}
+        // entry per open text document (see SetTextDocuments). Absent unless
+        // the editor set it; 14 remains readable.
         ARC_CONSTANT("file format: verify-report schema version; readers gate on it")
-        static constexpr int kSchemaVersion                = 14;
+        static constexpr int kSchemaVersion                = 15;
         ARC_CONSTANT("file format: verify-report schema version; readers gate on it")
         static constexpr int kOldestSupportedSchemaVersion  = 3;
 
@@ -532,6 +537,22 @@ namespace Arcane
         struct DocumentPreview { std::string guid, kind, name, compile, preview; bool image = false; };
         void SetDocumentPreviews(std::vector<DocumentPreview> documents);
 
+        // The open TEXT documents (the schemaVersion TE2-21 added, text editor): the
+        // canonical path (generic separators) and title, the line count, the
+        // encoding id ("utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" |
+        // "windows-1252"), the dominant line ending ("lf" | "crlf" | "cr"),
+        // dirty / read-only, the primary caret (0-based row, byte column) and
+        // the first visible row. Emitted as a top-level `textDocuments` array
+        // ONLY when this was called: the editor snapshots it beside
+        // SetDocumentPreviews, before CloseAll; the runtime host never calls it.
+        struct TextDocumentFacts
+        {
+            std::string   path, name, encoding, eol;
+            std::uint32_t lines = 0, caretRow = 0, caretCol = 0, firstVisibleRow = 0;
+            bool          dirty = false, readOnly = false;
+        };
+        void SetTextDocuments(std::vector<TextDocumentFacts> documents);
+
         // The --set list echoed back (schemaVersion 14, settings arc S6-GATE):
         // for each "name=value" the host was given, the cvar's PUBLISHED value
         // text at report time (FormatCVarValue), or no value when no cvar
@@ -687,6 +708,9 @@ namespace Arcane
         // The open preview documents (schemaVersion 13) -- m_documentsSet gates emission.
         bool                         m_documentsSet = false;
         std::vector<DocumentPreview> m_documents;
+        // The open text documents (TE2-21's schemaVersion) -- m_textDocumentsSet gates emission.
+        bool                           m_textDocumentsSet = false;
+        std::vector<TextDocumentFacts> m_textDocuments;
 
         // The visibility counts (schemaVersion 8; transparentRows + the
         // nullable gpuVisible are 9) -- m_visibilitySet gates emission, and

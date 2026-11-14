@@ -749,3 +749,38 @@ TEST_CASE("E12: a saved shortcut and a --set editor.keys.* reach a declared cvar
     CHECK(run.report["cvarSets"][0].at("name") == "editor.keys.edit.cut");
     CHECK(run.report["cvarSets"][0].at("value") == "Ctrl+Shift+X");
 }
+
+// E13: a TEXT document opened by path (text editor TE2-21, spec s11.4).
+// --open-path puts ReferenceProject/Verify/Text/witness-sample.md on screen at
+// line 3 through DocumentHost::OpenAt (the route a Problems file:line row
+// takes); the report's textDocuments says what opened, and the capture
+// matches the editor-text-doc golden. [gpu] for E1's reason: --headless still
+// builds a device.
+TEST_CASE("E13: --open-path opens a text document at a line and matches the editor-text-doc golden", "[witness][gpu]")
+{
+    WitnessScratch scratch(StagedEditorDir(), "e13-text-doc");
+    WitnessInvocation inv;
+    inv.exePath = scratch.Dir() / Arcane::Platform::ExecutableFileName("ArcaneEditor"); inv.workingDir = scratch.Dir();
+    inv.reportPath = scratch.Dir() / "witness-report.json";
+    inv.args = { "--project", "ReferenceProject", "--headless", "--backend", kNativeBackendCli, "--frames", "90",
+                 "--settle", "10", "--report", inv.reportPath.generic_string(),
+                 "--open-path", "ReferenceProject/Verify/Text/witness-sample.md:3", "--compare", "editor-text-doc" };
+    inv.hardCapMs = 180000;
+    WitnessRun run = RunWitness(inv);
+    INFO("host stdout: " << run.stdoutPath.string()); INFO("host stderr: " << run.stderrPath.string());
+    REQUIRE_FALSE(GradeProcessFacts(run).has_value());
+    REQUIRE(run.exitCode == 0);
+    REQUIRE(run.report.contains("textDocuments"));
+    const auto& docs = run.report["textDocuments"];
+    REQUIRE(docs.size() == 1);
+    CHECK(docs[0].at("name") == "witness-sample.md");
+    CHECK(docs[0].at("path").get<std::string>().ends_with("ReferenceProject/Verify/Text/witness-sample.md"));
+    CHECK(docs[0].at("encoding") == "utf-8");
+    CHECK(docs[0].at("eol") == "lf");
+    CHECK(docs[0].at("lines") == 11);
+    CHECK(docs[0].at("caretRow") == 2);
+    CHECK(docs[0].at("dirty") == false);
+    CHECK(docs[0].at("readOnly") == false);
+    REQUIRE(run.report.contains("compare"));
+    CHECK(run.report["compare"].at("passed") == true);
+}

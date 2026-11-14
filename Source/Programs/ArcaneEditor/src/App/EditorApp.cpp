@@ -1479,6 +1479,18 @@ namespace Arcane::Editor
                 }
             }
         }
+        // --open-path (text editor TE2-21): a scripted text open, the route a
+        // Problems file:line row takes (DocumentHost::OpenAt). Same loudness
+        // rule as --open-asset.
+        if (!m_config.openPath.empty())
+        {
+            const Arcane::Editor::PathAndPoint at = Arcane::Editor::SplitPathAndPoint(m_config.openPath);
+            if (!Arcane::Editor::OpenAtPathAndPoint(m_documents, at))   // the :col is a character column (TE2-20)
+                ARC_ERROR("--open-path '{}': missing, binary, a C/C++ source (not opened as text) or above editor.text.openMaxMB",
+                          m_config.openPath);
+            else
+                m_scriptedOpenFocusFrames = 3;   // see the member's comment
+        }
         // --select-asset (inspector filters s6): a scripted Asset Browser
         // selection. Validated through the PROJECT, the way OpenAssetDocument
         // does (EditorAppProject.cpp:182-192): the model is not rebuilt until
@@ -3255,6 +3267,13 @@ namespace Arcane::Editor
                                          Arcane::Editor::PreviewAvailabilityId(st->preview),
                                          st->image });
         });
+        // The open text documents (TE2-21's schemaVersion) -- snapshotted with the previews, before CloseAll.
+        std::vector<Arcane::VerifyReport::TextDocumentFacts> textDocuments;
+        m_documents.ForEach([&](Arcane::Editor::EditorDocument& d)
+        {
+            if (auto* text = dynamic_cast<Arcane::Editor::TextDocument*>(&d))
+                textDocuments.push_back(Arcane::Editor::TextReportFacts(*text));
+        });
         m_documents.CloseAll();
         // ...which hands their preview vehicles to the retire list rather than
         // destroying them inline, so the list has to be drained HERE, while
@@ -3668,6 +3687,7 @@ namespace Arcane::Editor
             // documents[] (schemaVersion 13, s3.2): every open shader/mesh
             // document's PreviewStatus, snapshotted above before CloseAll.
             report.SetDocumentPreviews(std::move(documentPreviews));
+            report.SetTextDocuments(std::move(textDocuments));   // the textDocuments array (TE2-21)
 
             // The --compare verdict (Task 9), ported from RuntimeApp::
             // ShutdownGraphPath verbatim (structure and field meanings

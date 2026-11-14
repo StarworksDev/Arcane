@@ -42,6 +42,7 @@
 #include "Viewport/ViewportImGuiInput.hpp"
 #include "Input/EditorActions.hpp"
 #include "TextEditor/TextSettings.hpp"   // editor.text.font (TE2-12; hot file: rebase-sensitive)
+#include "TextEditor/Document/TextDocumentRoutes.hpp"   // --open-path focus re-request (TE2-21)
 #include "TextEditor/View/TextInputHook.hpp"   // text editor TE2-10 (hot file: rebase-sensitive)
 #include "Viewport/ViewportActions.hpp"
 
@@ -3125,6 +3126,8 @@ namespace Arcane::Editor
             --m_scriptedOpenFocusFrames;
             if (const auto guid = Arcane::Guid::FromString(m_config.openAsset))
                 (void)OpenAssetDocument(*guid);
+            if (!m_config.openPath.empty())   // focus-not-reopen through the canonical index
+                (void)m_documents.OpenPath(Arcane::Editor::SplitPathAndPoint(m_config.openPath).path);
         }
         // Start page (spec 2026-09-30 s8.4): drawn after this frame's menu
         // requests were consumed, so its own requests take the one launch site.

@@ -173,6 +173,17 @@ TEST_CASE("host config: --open-asset round-trips and defaults empty", "[host]") 
     CHECK(opened.config->openAsset == "97260310-8b35-4b29-b12f-1fd6f8e99071");
 }
 
+// --open-path <path[:line[:col]]> (text editor TE2-21): the scripted text open.
+TEST_CASE("host config: --open-path round-trips and defaults empty", "[host]") {
+    const auto plain = Run({"--project", "P", "--headless", "--frames", "1"});
+    REQUIRE(plain.config.has_value());
+    CHECK(plain.config->openPath.empty());
+    const auto opened = Run({"--project", "P", "--headless", "--frames", "1",
+                             "--open-path", "ReferenceProject/Verify/Text/witness-sample.md:3"});
+    REQUIRE(opened.config.has_value());
+    CHECK(opened.config->openPath == "ReferenceProject/Verify/Text/witness-sample.md:3");
+}
+
 // --select-asset <guid> (inspector filters s6): the scripted Asset Browser
 // selection -- its page shows in the Assets Inspector.
 TEST_CASE("host config: --select-asset round-trips and defaults empty", "[host]") {

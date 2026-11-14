@@ -291,6 +291,13 @@ namespace Arcane
         // same reason --select-name is. ArcaneRuntime refuses the flag.
         std::string     openAsset = "";
 
+        // --open-path: editor only. Open this FILE at the end of boot through
+        // the text editor's routes (text editor TE2-21) -- "path[:line[:col]]",
+        // 1-based, relative to the working directory or absolute -- the route
+        // a Problems file:line row takes (DocumentHost::OpenAt). Empty = none.
+        // A file that does not open is a loud boot ERROR. ArcaneRuntime refuses it.
+        std::string     openPath = "";
+
         // --select-asset: editor only. Select this asset Guid in the Asset
         // Browser at the end of boot, the way a click does -- its page shows
         // in the Assets Inspector (inspector filters s6). Validated through

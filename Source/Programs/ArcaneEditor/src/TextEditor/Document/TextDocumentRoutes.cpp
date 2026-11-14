@@ -1,5 +1,6 @@
 #include "TextEditor/Document/TextDocumentRoutes.hpp"
 
+#include <Arcane/Text/Core/FileCodec.hpp>
 #include <Arcane/Text/Core/Utf8.hpp>
 #include "TextEditor/Document/TextFileIO.hpp"
 #include "TextEditor/Document/TextSniff.hpp"
@@ -137,5 +138,35 @@ namespace Arcane::Editor
         else
             doc->RevealPoint(at.point.row, at.point.col);
         return doc;
+    }
+
+    const char* TextEolId(Text::Eol eol)
+    {
+        switch (eol)
+        {
+        case Text::Eol::LF:   return "lf";
+        case Text::Eol::CRLF: return "crlf";
+        case Text::Eol::CR:   return "cr";
+        }
+        return "?";
+    }
+
+    Arcane::VerifyReport::TextDocumentFacts TextReportFacts(TextDocument& doc)
+    {
+        Arcane::VerifyReport::TextDocumentFacts f;
+        const std::u8string generic = doc.CanonicalPath().generic_u8string();
+        f.path.assign(reinterpret_cast<const char*>(generic.data()), generic.size());
+        f.name = doc.Title();
+        const Text::Rope& text = doc.Buffer().Text();
+        f.lines = static_cast<std::uint32_t>(text.LineCount());
+        f.encoding = std::string(Text::EncodingId(doc.Encoding()));   // "utf-8" | "utf-8-bom" | "utf-16le" | "utf-16be" | "windows-1252"
+        f.eol = TextEolId(doc.Buffer().Eols().Dominant());
+        f.dirty = doc.Dirty();
+        f.readOnly = doc.ReadOnly();
+        const Text::Point caret = text.OffsetToPoint(doc.Model().selections.Primary().head);
+        f.caretRow = caret.row;
+        f.caretCol = caret.col;
+        f.firstVisibleRow = doc.View().Facts().firstVisibleRow;
+        return f;
     }
 }

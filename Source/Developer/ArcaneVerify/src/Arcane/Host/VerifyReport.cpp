@@ -294,6 +294,12 @@ namespace Arcane
         m_documents    = std::move(documents);
     }
 
+    void VerifyReport::SetTextDocuments(std::vector<TextDocumentFacts> documents)
+    {
+        m_textDocumentsSet = true;
+        m_textDocuments    = std::move(documents);
+    }
+
     void VerifyReport::SetCVarSets(std::vector<CVarSetEcho> sets)
     {
         m_cvarSetsSet = true;
@@ -813,6 +819,18 @@ namespace Arcane
                 docs.push_back({ { "guid", d.guid }, { "kind", d.kind }, { "name", d.name },
                                  { "compile", d.compile }, { "preview", d.preview }, { "image", d.image } });
             j["documents"] = std::move(docs);
+        }
+
+        // The open text documents (TE2-21's schemaVersion). ABSENT unless SetTextDocuments was called.
+        if (m_textDocumentsSet)
+        {
+            nlohmann::json docs = nlohmann::json::array();
+            for (const TextDocumentFacts& d : m_textDocuments)
+                docs.push_back({ { "path", d.path }, { "name", d.name }, { "lines", d.lines },
+                                 { "encoding", d.encoding }, { "eol", d.eol }, { "dirty", d.dirty },
+                                 { "readOnly", d.readOnly }, { "caretRow", d.caretRow }, { "caretCol", d.caretCol },
+                                 { "firstVisibleRow", d.firstVisibleRow } });
+            j["textDocuments"] = std::move(docs);
         }
 
         // The injected modules (schemaVersion 10). ABSENT unless
