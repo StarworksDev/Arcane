@@ -332,6 +332,7 @@ editor.text.autoIndent
 editor.text.caretBlink
 editor.text.defaultLineEnding
 editor.text.ensureFinalNewline
+editor.text.follow.maxDebounceMs
 editor.text.font
 editor.text.fontSize
 editor.text.highlightCurrentLine

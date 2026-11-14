@@ -28,6 +28,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Arcane::Editor
@@ -47,12 +48,15 @@ namespace Arcane::Editor
         SaveHolders,        // a replace would detach a writer
         SaveRecovery,       // a ReplaceFileW partial failure
         SaveEncodeError,    // the document's encoding cannot hold a character (Text::EncodeError)
+        ChangedOnDisk,      // a dirty document's file changed: Reload / Keep mine
+        DeletedOnDisk,      // the file is gone: Save recreates it
     };
 
     enum class TextBannerAction : std::uint8_t
     {
         ReopenAs1252, Retry, Dismiss, SaveAs, RemoveReadOnlyAndSave, ConfirmRemoveReadOnly, OverwriteInPlace, SaveAnyway, Cancel,
         SaveAsUtf8,   // SaveEncodeError: the same file in UTF-8 (finding 2.12)
+        Reload, KeepMine,   // ChangedOnDisk (TE2-17)
     };
 
     struct TextBanner
@@ -111,6 +115,23 @@ namespace Arcane::Editor
         void Draw(bool& requestClose) override;
         void NoteMoved(const std::filesystem::path& newPath) override;
         void NoteReopened() override;
+        void Tick(double dt) override;           // polls the disk every editor.text.watchPollSeconds
+
+        // One look at the file (TE2-17). Growth whose old bytes are unchanged (Appended) is
+        // acted on at once: the tail's complete characters are appended (an incomplete
+        // trailing unit waits on disk for the next poll). A truncation, rewrite, deletion
+        // or recreation acts once it has SETTLED (D-R10): two consecutive polls see the
+        // same stamp, or the file only grew past the end the first sighting saw, or
+        // editor.text.follow.maxDebounceMs has passed (a writer may be mid-way through
+        // replacing the file). Stats the CANONICAL path. Public for tests.
+        void PollDisk();
+        // Reread the file as one undoable transaction, cursors kept by line/col.
+        // Deliberately non-virtual: TE6-7's EditorDocument virtual is
+        // ReloadFromExternalChange(), so this never hides it.
+        void ReloadFromDisk();
+        void KeepMine();
+        // Appends taken from disk since open (no undo entry each; TE6's Follow reads it).
+        [[nodiscard]] std::uint64_t AppendCount() const noexcept { return m_appendCount; }
 
         [[nodiscard]] std::filesystem::path CanonicalPath() const { return m_canonical; }
         [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
@@ -211,6 +232,36 @@ namespace Arcane::Editor
         [[nodiscard]] std::string Name() const;
         [[nodiscard]] std::uint64_t MaxOpenBytes() const;
 
+        // ---- external changes (TE2-17, spec s3.5, s5.3, D-R10) ----
+        // What one poll saw (ObserveDisk): the classification, and for Appended the
+        // window behind the synced end plus every byte past it.
+        struct DiskObservation
+        {
+            DiskChange  change = DiskChange::None;
+            std::string window;       // [AppendWindowStart(synced size), synced size)
+            std::string tail;         // [synced size, now.size): complete characters or not
+            bool        splitsCrLf = false;
+        };
+        [[nodiscard]] DiskObservation ObserveDisk(const FileStamp& now) const;
+        // Rev-2 T1: Appended, but no complete character yet (a held odd UTF-16 byte, a
+        // writer mid-unit): nothing has changed for the buffer.
+        [[nodiscard]] bool PartialTailOnly(const DiskObservation& seen) const;
+        // A change the buffer has not taken in: not None, not our own save, not only a
+        // partial character.
+        [[nodiscard]] bool UnseenChange(const DiskObservation& seen) const;
+        void ActOnDisk(const DiskObservation& seen, const FileStamp& now);
+        void AppendTail(std::string_view window, std::string_view tail, const FileStamp& now);
+        // D-R10: has the replacement seen at `now` settled? Two agreeing polls, growth
+        // only past the pending end, or editor.text.follow.maxDebounceMs since the first sighting.
+        bool ReplacementSettled(const FileStamp& now);
+        // HashBytes of the 4 KB before `stamp`'s end as the file holds them NOW.
+        [[nodiscard]] std::optional<std::uint64_t> WindowHashBefore(const FileStamp& stamp) const;
+        void ClearDiskBanner();   // the ChangedOnDisk / DeletedOnDisk banner and m_bannerAck, once the buffer took the change
+        // D-R10 (Review Focus F1 c): before a save of a CLEAN buffer to its own file, take
+        // in any external change it has not seen (an append lands, a replacement not yet
+        // settled reloads), so Ctrl+S never writes old text over a writer's lines.
+        void TakeInUnseenChange();
+
         std::filesystem::path             m_path;
         std::filesystem::path             m_canonical;
         TextDocumentServices              m_services;
@@ -227,7 +278,10 @@ namespace Arcane::Editor
         TextReadOnlyReason                m_readOnlyReason = TextReadOnlyReason::None;
         bool                              m_locked = false;
         SyncedFileState                   m_synced;
-        std::string                       m_heldRaw;          // the raw held tail bytes of the file as read (UTF-16 only)
+        // The raw bytes past the synced end as last seen: TE1-11's held UTF-16 tail at open,
+        // or a partial character a poll saw (TE2-17). Every save writes them back after the
+        // body; an append that consumes them replaces them with what is still partial.
+        std::string                       m_heldRaw;
         TextBanner                        m_banner;
         std::string                       m_note;
         bool                              m_windowFocused = false;
@@ -235,5 +289,11 @@ namespace Arcane::Editor
         std::optional<double>             m_lastExternalWrite;
         bool                              m_follow = false;
         bool                              m_aclNoteShown = false;
+        std::optional<FileStamp>          m_pendingStamp;        // a replacement seen, not yet settled
+        std::optional<std::uint64_t>      m_pendingWindowHash;   // WindowHashBefore(m_pendingStamp) when it was seen
+        double                            m_pendingSince = 0.0;  // Now() at the first sighting: the maxDebounceMs cap counts from here
+        std::optional<FileStamp>          m_bannerAck;           // the disk state the dirty / deleted banner showed (D-R10); m_synced is untouched by banners
+        double                            m_pollElapsed = 0.0;
+        std::uint64_t                     m_appendCount = 0;
     };
 }

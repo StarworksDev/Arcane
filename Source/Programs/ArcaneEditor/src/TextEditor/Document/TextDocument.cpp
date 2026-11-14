@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <expected>
 #include <optional>
+#include <string>
+#include <utility>
 
 namespace Arcane::Editor
 {
@@ -114,6 +116,8 @@ namespace Arcane::Editor
                                                : std::vector<A>{ A::SaveAnyway, A::Cancel };
         case TextBannerKind::SaveRecovery:     return { A::Retry, A::SaveAs, A::Dismiss };
         case TextBannerKind::SaveEncodeError:  return { A::SaveAsUtf8, A::SaveAs, A::Dismiss };
+        case TextBannerKind::ChangedOnDisk:    return { A::Reload, A::KeepMine };
+        case TextBannerKind::DeletedOnDisk:    return { A::Dismiss };
         }
         return {};
     }
@@ -132,6 +136,8 @@ namespace Arcane::Editor
         case TextBannerAction::SaveAnyway:            return "Save anyway";
         case TextBannerAction::Cancel:                return "Cancel";
         case TextBannerAction::SaveAsUtf8:            return "Save as UTF-8";
+        case TextBannerAction::Reload:                return "Reload";
+        case TextBannerAction::KeepMine:              return "Keep mine";
         }
         return "?";
     }
@@ -275,6 +281,7 @@ namespace Arcane::Editor
         case TextReadOnlyReason::None:
         case TextReadOnlyReason::Locked:       break;
         }
+        m_pendingSaveAs.reset();   // the banner is replaced: no button may act on a failed Save As's target
         if (what == nullptr)
             m_banner = {};
         else
@@ -411,6 +418,7 @@ namespace Arcane::Editor
 
     bool TextDocument::SaveWith(SaveMode mode, std::optional<Text::TextEncoding> as)
     {
+        TakeInUnseenChange();   // D-R10: a clean buffer never writes old text over a writer's lines
         if (ReadOnly())
             return false;   // read-only content never saves (spec s3.5)
         NotifyOutsideChange();   // rev-2 A10: the trim / final-newline transforms may edit the buffer
@@ -447,11 +455,16 @@ namespace Arcane::Editor
 
     bool TextDocument::SaveAsWith(const std::filesystem::path& target, SaveMode mode, std::optional<Text::TextEncoding> as)
     {
+        const std::filesystem::path targetKey = CanonicalFilePath(target).value_or(target);
+        // A Save As onto the document's OWN file is a save of it: the clean-buffer guard,
+        // Follow and the recent-write holder check apply exactly as in SaveWith.
+        const bool ownFile = targetKey == m_canonical;
+        if (ownFile)
+            TakeInUnseenChange();
         if (ReadOnly())
             return false;
         // Finding 2.16: one tab per file (spec s5.3) -- a Save As onto a file another
         // document holds would give two live documents for it. Refused before writing.
-        const std::filesystem::path targetKey = CanonicalFilePath(target).value_or(target);
         if (targetKey != m_canonical && m_services.saveAsTargetOpenElsewhere
             && m_services.saveAsTargetOpenElsewhere(*this, targetKey))
         {
@@ -476,6 +489,8 @@ namespace Arcane::Editor
         req.target = targetKey;   // canonical, like the open-elsewhere check (carry b)
         req.bytes = bytes;
         req.mode = mode;
+        req.underFollow = ownFile && m_follow;
+        req.recentExternalWrite = ownFile && RecentExternalWrite();
         const SaveOutcome out = SaveFileBytes(req, m_services.saveOps ? *m_services.saveOps : RealSaveFileOps());
         if (!SavedOk(out.status))
             return HandleSaveOutcome(out, bytes, held.size(), encoding, targetKey);
@@ -483,8 +498,11 @@ namespace Arcane::Editor
         m_path = target;
         m_canonical = CanonicalFilePath(target).value_or(target);
         m_guid = m_services.peekGuid ? m_services.peekGuid(m_canonical) : Arcane::Guid::Nil();
-        m_lastExternalWrite.reset();   // both belong to the file we left
-        m_aclNoteShown = false;
+        if (!ownFile)
+        {
+            m_lastExternalWrite.reset();   // both belong to the file we left (onto its own file, nothing was left)
+            m_aclNoteShown = false;
+        }
         Retitle();
         const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, targetKey);
         if (m_services.identityChanged)
@@ -512,6 +530,8 @@ namespace Arcane::Editor
             // It stops short of the held tail: size and window hash cover the body only.
             SyncFrom(std::string_view(bytes).substr(0, bytes.size() - heldLen),
                      FileStamp{ true, out.written.size - heldLen, out.written.mtime, 0 });
+            m_pendingStamp.reset();   // the file is what we just wrote: nothing pending,
+            m_bannerAck.reset();      // and no banner stands for an older disk state (D-R10)
             m_banner = {};
             if (out.status == SaveStatus::SavedWithoutAclPreservation && !m_aclNoteShown)
             {
@@ -573,9 +593,6 @@ namespace Arcane::Editor
         case TextBannerAction::ReopenAs1252:
             (void)ReopenWithEncoding(Text::TextEncoding::Windows1252);
             break;
-        case TextBannerAction::Retry:
-            SaveByRoute(SaveMode::Atomic, std::nullopt);
-            break;
         case TextBannerAction::SaveAs:
             if (m_services.requestSaveAsPath)
                 m_services.requestSaveAsPath(*this);
@@ -586,18 +603,34 @@ namespace Arcane::Editor
             m_banner.message = "Remove the read-only flag from '" + (m_pendingSaveAs ? Utf8(m_pendingSaveAs->target.filename()) : Name()) + "' and save? " + ReadOnlyReasonText()
                              + " -- if a version control system locked it, your change may be lost or conflict.";
             break;
+        // The save buttons act only while a save banner is up, so a stray action (a
+        // stale click, a test) never writes.
+        case TextBannerAction::Retry:
         case TextBannerAction::ConfirmRemoveReadOnly:
-            SaveByRoute(SaveMode::RemoveReadOnlyThenAtomic, std::nullopt);
-            break;
         case TextBannerAction::OverwriteInPlace:
-            SaveByRoute(SaveMode::OverwriteInPlace, std::nullopt);
-            break;
         case TextBannerAction::SaveAnyway:
-            SaveByRoute(SaveMode::AtomicSkipHolderCheck, std::nullopt);
+        {
+            const bool saveBanner = m_banner.kind == TextBannerKind::SaveFailed || m_banner.kind == TextBannerKind::SaveReadOnly
+                                 || m_banner.kind == TextBannerKind::SaveInUse || m_banner.kind == TextBannerKind::SaveHolders
+                                 || m_banner.kind == TextBannerKind::SaveRecovery;
+            if (!saveBanner)
+                break;
+            const SaveMode mode = a == TextBannerAction::ConfirmRemoveReadOnly ? SaveMode::RemoveReadOnlyThenAtomic
+                                : a == TextBannerAction::OverwriteInPlace      ? SaveMode::OverwriteInPlace
+                                : a == TextBannerAction::SaveAnyway            ? SaveMode::AtomicSkipHolderCheck
+                                                                               : SaveMode::Atomic;
+            SaveByRoute(mode, std::nullopt);
             break;
+        }
         case TextBannerAction::SaveAsUtf8:
             if (m_banner.kind == TextBannerKind::SaveEncodeError)
                 SaveByRoute(SaveMode::Atomic, Text::TextEncoding::Utf8);   // finding 2.12
+            break;
+        case TextBannerAction::Reload:
+            ReloadFromDisk();
+            break;
+        case TextBannerAction::KeepMine:
+            KeepMine();
             break;
         case TextBannerAction::Cancel:
         case TextBannerAction::Dismiss:
@@ -611,8 +644,309 @@ namespace Arcane::Editor
     {
         m_path = newPath;
         m_canonical = CanonicalFilePath(newPath).value_or(newPath);
+        m_pendingSaveAs.reset();   // a failed Save As's route belonged to the old identity
+        m_pendingStamp.reset();    // a replacement seen at the old path is not this one's
         Retitle();
     }
+
+    // ---- external changes (TE2-17, spec s3.5, s5.3, D-R10) ---------------------
+
+    void TextDocument::Tick(double dt)
+    {
+        m_pollElapsed += dt;
+        if (m_pollElapsed < Arcane::Settings<TextSettings>().watchPollSeconds)
+            return;
+        m_pollElapsed = 0.0;
+        PollDisk();
+    }
+
+    void TextDocument::PollDisk()
+    {
+        // The canonical path, never the as-opened spelling: Win32 StatFile does not
+        // follow a file symlink (carry f).
+        const FileStamp now = StatFile(m_canonical);
+        if (SameStamp(now, m_synced.stamp))
+        {
+            m_pendingStamp.reset();
+            return;
+        }
+        // D-R10: the dirty (or deleted) banner already covers exactly this disk state.
+        // A buffer that became clean again does take the change in (below).
+        if (m_bannerAck && SameStamp(*m_bannerAck, now) && (Dirty() || !now.exists))
+            return;
+        const DiskObservation seen = ObserveDisk(now);
+        if (PartialTailOnly(seen))
+        {
+            // Rev-2 T1: only a partial character past the synced end -- no change yet. It
+            // is held like the open's held tail, so a save writes it back (never drops a
+            // writer's half character) and stays short of it.
+            m_heldRaw = seen.tail;
+            return;
+        }
+        // Appended (and the document's own save) act on the poll that sees them, so a
+        // log written without pause still shows each poll's lines (CANON C TE2 #12).
+        // A replacement acts once it has SETTLED (D-R10).
+        const bool replacement = seen.change == DiskChange::Truncated || seen.change == DiskChange::Rewritten
+                              || seen.change == DiskChange::Deleted   || seen.change == DiskChange::Recreated;
+        if (replacement && !ReplacementSettled(now))
+            return;
+        m_pendingStamp.reset();
+        ActOnDisk(seen, now);
+    }
+
+    std::optional<std::uint64_t> TextDocument::WindowHashBefore(const FileStamp& stamp) const
+    {
+        if (!stamp.exists)
+            return std::nullopt;
+        const std::uint64_t start = AppendWindowStart(stamp.size);
+        if (std::optional<std::string> w = ReadRangeShared(m_canonical, start, stamp.size - start))
+            return HashBytes(*w);
+        return std::nullopt;
+    }
+
+    bool TextDocument::ReplacementSettled(const FileStamp& now)
+    {
+        const double t = Now();
+        if (!m_pendingStamp)
+        {
+            m_pendingStamp = now;                          // seen once
+            m_pendingWindowHash = WindowHashBefore(now);
+            m_pendingSince = t;
+            return false;
+        }
+        if (SameStamp(*m_pendingStamp, now))
+            return true;                                   // two consecutive polls agree
+        if (now.exists && m_pendingStamp->exists && now.size > m_pendingStamp->size && m_pendingWindowHash
+            && WindowHashBefore(*m_pendingStamp) == m_pendingWindowHash)
+            return true;                                   // it only GREW past the pending end: the replacement is done, a writer appends
+        const double capSeconds = static_cast<double>(Arcane::Settings<TextFollowSettings>().maxDebounceMs) / 1000.0;
+        if (t - m_pendingSince >= capSeconds)
+            return true;                                   // still changing at the cap: load it as it is now
+        m_pendingStamp = now;                              // changed again: wait on the new state; the cap keeps counting from the first sighting
+        m_pendingWindowHash = WindowHashBefore(now);
+        return false;
+    }
+
+    bool TextDocument::PartialTailOnly(const DiskObservation& seen) const
+    {
+        return seen.change == DiskChange::Appended && CompleteTailLength(seen.tail, Encoding()) == 0;
+    }
+
+    bool TextDocument::UnseenChange(const DiskObservation& seen) const
+    {
+        return seen.change != DiskChange::None && seen.change != DiskChange::SelfSave && !PartialTailOnly(seen);
+    }
+
+    void TextDocument::ClearDiskBanner()
+    {
+        if (m_banner.kind == TextBannerKind::ChangedOnDisk || m_banner.kind == TextBannerKind::DeletedOnDisk)
+            m_banner = {};
+        m_bannerAck.reset();
+    }
+
+    TextDocument::DiskObservation TextDocument::ObserveDisk(const FileStamp& now) const
+    {
+        DiskObservation seen;
+        const std::uint64_t oldSize = m_synced.stamp.size;
+        std::optional<std::uint64_t> windowHash;
+        if (now.exists && m_synced.stamp.exists && now.size > oldSize)
+            if (std::optional<std::string> w = ReadRangeShared(m_canonical, AppendWindowStart(oldSize), oldSize - AppendWindowStart(oldSize)))
+            {
+                seen.window = std::move(*w);
+                windowHash = HashBytes(seen.window);
+            }
+        seen.change = ClassifyDiskChange(m_synced, now, windowHash);
+        if (seen.change == DiskChange::Appended)
+        {
+            if (std::optional<std::string> t = ReadRangeShared(m_canonical, oldSize, now.size - oldSize))
+            {
+                seen.tail = std::move(*t);
+                const std::string_view tail = seen.tail;
+                seen.splitsCrLf = TailSplitsCrLf(m_synced.lastUnit, tail.substr(0, CompleteTailLength(tail, Encoding())), Encoding());
+            }
+            else
+                seen.change = DiskChange::Rewritten;   // the tail could not be read: treat it as a replacement
+        }
+        return seen;
+    }
+
+    void TextDocument::ActOnDisk(const DiskObservation& seen, const FileStamp& now)
+    {
+        if (seen.change != DiskChange::None && seen.change != DiskChange::SelfSave)
+            NoteExternalWrite();
+        switch (DecideDiskAction(seen.change, Dirty(), ReadOnly(), seen.splitsCrLf))
+        {
+        case DiskAction::Ignore:
+            break;
+        case DiskAction::AcceptSelfSave:
+            // The file is what our last save wrote, and HandleSaveOutcome already synced
+            // to exactly that (finding 2.15), short of any held tail it wrote back. Taking
+            // `now` here would count the held bytes as synced; nothing changes.
+            break;
+        case DiskAction::AppendTail:
+            AppendTail(seen.window, seen.tail, now);
+            ClearDiskBanner();   // a buffer that became clean again took the change in
+            break;
+        case DiskAction::SilentReload:
+            ReloadFromDisk();    // clears the disk banners and m_bannerAck itself
+            break;
+        case DiskAction::DirtyBanner:
+            m_pendingSaveAs.reset();   // the banner is replaced: a failed Save As's buttons go with it
+            m_banner = TextBanner{ TextBannerKind::ChangedOnDisk, "'" + Name() + "' changed on disk. Reload it (your version "
+                "stays one Ctrl+Z away) or keep yours (Save then overwrites the disk)." };
+            // D-R10 (finding 2.9): the banner remembers what it showed; m_synced stays the
+            // bytes the buffer's clean state equals, so later growth is still Appended.
+            m_bannerAck = now;
+            break;
+        case DiskAction::DeletedBanner:
+            m_pendingSaveAs.reset();
+            m_banner = TextBanner{ TextBannerKind::DeletedOnDisk, "'" + Name() + "' was deleted on disk. Save recreates it." };
+            m_bannerAck = now;
+            break;
+        }
+    }
+
+    void TextDocument::AppendTail(std::string_view window, std::string_view tail, const FileStamp& now)
+    {
+        // Complete characters only (a UTF-16 unit, a surrogate pair, a UTF-8 sequence);
+        // the rest stays on disk and the next poll rereads it from the synced end.
+        const std::string_view consumed = tail.substr(0, CompleteTailLength(tail, Encoding()));
+        if (consumed.empty())
+            return;   // only a partial character so far: the synced stamp stays put
+        NotifyOutsideChange();   // rev-2 A10: before AppendExternal (vim ends an open Insert transaction)
+        // The tail has no BOM: decode it in the document's known encoding (CANON B2), its
+        // breaks folded as DecodeFile folds them, a break-less tail taking the dominant style.
+        const Text::DecodedText d = Text::DecodeFragment(consumed, Encoding(), Buffer().Eols().Dominant());
+        Buffer().AppendExternal(d.text, d.eols);   // no undo entry, ids unchanged (spec s3.5)
+        ++m_appendCount;
+        // A tail that is not valid text in this encoding (invalid UTF-8, a lone UTF-16
+        // surrogate, a NUL in UTF-8 -> Binary; TE1-11) is kept byte-faithfully above, but the
+        // document no longer edits: the same read-only state an open of that content gives.
+        if (d.readOnly != Text::ReadOnlyReason::None && m_contentReadOnly == TextReadOnlyReason::None)
+        {
+            m_contentReadOnly = FromContentReason(d.readOnly);
+            RecomputeReadOnly();
+            const char* what = m_contentReadOnly == TextReadOnlyReason::Binary      ? "gained NUL bytes"
+                             : m_contentReadOnly == TextReadOnlyReason::InvalidUtf8 ? "gained bytes that are not valid UTF-8"
+                                                                                     : "gained bytes that are not valid UTF-16";
+            if (m_banner.kind == TextBannerKind::None)
+            {
+                m_pendingSaveAs.reset();
+                m_banner = TextBanner{ TextBannerKind::ReadOnlyContent,
+                    "'" + Name() + "' " + what + " on disk, so it is read-only now and keeps its bytes exactly. "
+                    "If it is a legacy text file, reopen it as Windows-1252." };
+            }
+        }
+        // The synced state advances by the CONSUMED bytes only, so a held-back partial
+        // character keeps the synced size behind the file and is read whole next time.
+        const std::uint64_t newSize = m_synced.stamp.size + consumed.size();
+        std::string joined(window);
+        joined.append(consumed);
+        const std::size_t keep = static_cast<std::size_t>(std::min<std::uint64_t>(joined.size(), kAppendWindowBytes));
+        m_synced.stamp = FileStamp{ true, newSize, now.mtime, now.attributes };
+        m_synced.windowHash = HashBytes(std::string_view(joined).substr(joined.size() - keep));
+        m_synced.lastUnit = LastUnitOf(consumed, Encoding());
+        // Carry (b): the tail began at the synced end, so it began with any held bytes; the
+        // consumed part took them into the text. What is still held is the partial rest --
+        // a save writes exactly that back, never the old held bytes a second time.
+        m_heldRaw.assign(tail.substr(consumed.size()));
+    }
+
+    void TextDocument::ReloadFromDisk()
+    {
+        const ReadOutcome r = ReadFileShared(m_canonical, MaxOpenBytes());
+        if (!r.ok)
+        {
+            ShowNote(r.tooLarge ? "'" + Name() + "' grew past editor.text.openMaxMB; it was not reloaded."
+                                : "Could not reload '" + Name() + "' (Windows error " + std::to_string(r.win32Error) + ").");
+            return;
+        }
+        NotifyOutsideChange();   // rev-2 A10: before ReloadExternal (vim ends an open Insert transaction)
+        // DecodeHolding (carry a): a UTF-16 file caught mid-write (a trailing lone high
+        // surrogate or stray byte) holds that tail instead of turning read-only; a Reopen
+        // with Encoding choice survives reloads (CurrentDecodeOptions).
+        Text::DecodedText d = DecodeHolding(r.bytes, CurrentDecodeOptions());
+        const Text::TextEncoding decodedAs = d.encoding;
+        const Text::ReadOnlyReason contentReadOnly = d.readOnly;
+        const std::size_t heldBytes = d.heldBytes;
+        // Finding 2.13 (F3 on the reload path): undo must never put read-only content's raw
+        // bytes back as editable text, nor text decoded under another encoding under this one.
+        const bool clearHistory = m_contentReadOnly != TextReadOnlyReason::None
+                               || contentReadOnly != Text::ReadOnlyReason::None || decodedAs != m_encoding;
+        TextModel& model = Model();
+        Text::TextBuffer& buffer = Buffer();
+        // Cursors are kept by line/column (spec s5.3); the primary stays primary.
+        const std::size_t primaryIndex = model.selections.PrimaryIndex();
+        std::vector<std::pair<Text::Point, Text::Point>> points;
+        {
+            const Text::Rope& before = buffer.Text();
+            for (const Text::Selection& sel : model.selections.All())
+                points.emplace_back(before.OffsetToPoint(sel.anchor), before.OffsetToPoint(sel.head));
+        }
+        buffer.SetUndoPolicy(ToUndoPolicy(Arcane::Settings<TextSettings>()));   // the live editor.text.undoMemoryMB cap
+        // One undoable Other transaction (TE1-10). If the reload's undo step (old and new
+        // text) exceeds the cap, TE1 clears the history instead and reports it; the document
+        // never clears it itself on that path.
+        buffer.ReloadExternal(std::move(d.text), std::move(d.eols), model.selections);
+        if (clearHistory)
+            buffer.ClearHistory();
+        buffer.MarkSaved();   // the buffer equals the file again; undo returns to the previous text
+        if (clearHistory)
+            ShowNote("Reloaded '" + Name() + "' from disk as " + EncodingLabel(decodedAs) + ". Undo history was cleared: the "
+                     "earlier text was read-only content or decoded as a different encoding.");
+        else if (buffer.LastReloadClearedHistory())   // the s5.4 note, through the one note channel
+            ShowNote("History cleared: '" + Name() + "' was reloaded from disk and the reload's undo step (old and new text) "
+                     "is larger than editor.text.undoMemoryMB.");
+        const Text::Rope& after = buffer.Text();
+        const auto clampPoint = [&](const Text::Point& pt)
+        {
+            const std::uint32_t row = std::min(pt.row, after.LineCount() - 1);
+            const Text::ByteOffset start = after.LineStart(row);
+            return std::min<Text::ByteOffset>(start + pt.col, after.LineEnd(row));
+        };
+        std::vector<Text::Selection> mapped;
+        for (const auto& [a, h] : points)
+            mapped.push_back(Text::Selection{ 0, clampPoint(a), clampPoint(h), std::nullopt });
+        Text::TextCommands(buffer, model.selections, DefaultEditContext(model)).SetSelections(std::move(mapped), primaryIndex);
+        SnapSelectionsToCodePoints(model);   // a kept column may fall inside a code point of the new text
+        // Finding 2.14: the encoding, the content read-only reason, the synced fingerprint and
+        // the banner (ReadOnlyContent, or none) come from the code Open and Reopen run. It
+        // also drops a failed Save As's route with the banner it replaces (carry c).
+        AdoptDecoded(r, decodedAs, contentReadOnly, heldBytes);
+        m_pendingStamp.reset();
+        m_bannerAck.reset();   // the buffer equals the file again
+    }
+
+    void TextDocument::KeepMine()
+    {
+        // m_bannerAck keeps the disk state the user chose to overwrite: the poll does not
+        // raise the banner again for it, and the next Save overwrites it on purpose.
+        m_pendingSaveAs.reset();
+        m_banner = {};
+    }
+
+    void TextDocument::TakeInUnseenChange()
+    {
+        // D-R10 (Review Focus F1 c): a CLEAN buffer never overwrites an external change it
+        // has not taken in (after Undo back to clean under the dirty banner, Ctrl+S would
+        // write the old text over a writer's lines). Take it in first: an append lands now;
+        // a replacement not yet settled is reloaded -- the buffer is clean, so nothing is
+        // lost and the reload is one Ctrl+Z away.
+        if (Dirty())
+            return;
+        const FileStamp disk = StatFile(m_canonical);
+        if (!disk.exists || SameStamp(disk, m_synced.stamp))
+            return;
+        PollDisk();
+        if (Dirty())
+            return;
+        const FileStamp after = StatFile(m_canonical);
+        // Rev-2 T1: a partial character past the synced end (a held odd UTF-16 byte) and
+        // our own save (a held tail written back) are no unseen change -- no reload for them.
+        if (after.exists && !SameStamp(after, m_synced.stamp) && UnseenChange(ObserveDisk(after)))
+            ReloadFromDisk();
+    }
+
 
     void TextDocument::NoteReopened()
     {

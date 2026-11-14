@@ -102,4 +102,19 @@ namespace Arcane::Editor
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);
+
+    ARC_REFLECT_TYPE(TextFollowSettings)
+        ARC_REFLECT_TYPE_ATTR(Settings, "editor.text.follow", SettingScope::PreferencesMachine, ApplyMode::Live, Audience::Editor,
+                             "Text Editor")
+        ARC_REFLECT_FIELD(TextFollowSettings, maxDebounceMs)
+            ARC_REFLECT_ATTR(DisplayName, "Settle a changing file after (ms)") ARC_REFLECT_ATTR(Category, "Files")
+            ARC_REFLECT_ATTR(Range, 250.0, 60000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "follow log rotation truncation rewrite debounce settle reload watch")
+            ARC_REFLECT_ATTR(Tooltip, "When a program replaces an open file (a rewrite, a truncation, a log rotation), the "
+                                      "editor waits for the file to settle before reloading it. A file that keeps changing "
+                                      "is reloaded as it is after this many milliseconds, so a log that is truncated and "
+                                      "then written without pause still shows.")
+    ARC_END_REFLECT_TYPE()
+
+    ARC_SETTINGS(TextFollowSettings);
 }

@@ -13,8 +13,8 @@
 |---|---|---|---|---|
 | Part 1: ArcaneCore and the vendored library configs | 92 | 101 | 28 | 1 |
 | Part 2: ArcaneClient, ArcaneRuntime, ArcaneServer, ArcaneCrashReporter | 151 | 104 | 32 | 0 |
-| Part 3: ArcaneEditor and ArcaneHub | 221 | 40 | 100 | 14 |
-| **Total** | **464** | **245** | **160** | **15** |
+| Part 3: ArcaneEditor and ArcaneHub | 239 | 40 | 100 | 14 |
+| **Total** | **482** | **245** | **160** | **15** |
 
 (SETTING rows were 82 / 126 / 207 = 415 at the freeze; the post-freeze amendments below split rows and add the names the sweeps registered.)
 
@@ -211,6 +211,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `editor.text.tabSize`, `editor.text.insertSpaces`, `editor.text.autoIndent` | the text editor's indentation settings (text-editor spec s6.4, s8) | text-editor plan TE1-15 |
 | (none) | `editor.text.maxCursors` | the s3.2 cursor-count confirmation (text-editor spec s8) | text-editor plan TE1-17 |
 | (none) | `editor.text.font`, `editor.text.fontSize`, `editor.text.lineNumbers`, `editor.text.caretBlink`, `editor.text.highlightCurrentLine`, `editor.text.openMaxMB`, `editor.text.recentWriteSeconds`, `editor.text.ensureFinalNewline`, `editor.text.trimTrailingWhitespace`, `editor.text.watchPollSeconds` | the first visible text editor's settings (text-editor spec s5.1, s5.3, s8; `recentWriteSeconds` and `watchPollSeconds` are s8 amendments), declared by `TextSettings` | text-editor plan TE2-2 |
+| (none) | `editor.text.follow.maxDebounceMs` | the settle cap for an open text file that keeps being replaced (text-editor D-R10; s8 amendment, spec rev 7), declared by `TextFollowSettings` | text-editor plan TE2-17 |
 | (none) | `render.texture.residencyBudgetBytes` | the texture slice of the device residency account, latched at account creation (RenderBudgetSettings.hpp; Game; Restart; 64 MiB..16 GiB; default 512 MiB) | 3D-readiness Plan C Task 3, 2026-10-25 |
 | (none) | `render.residency.reservationPercent` | percent of each slice's own cap the other slice may not borrow (RenderBudgetSettings.hpp; Game Dev; Restart; 0..100; default 50) | 3D-readiness Plan C Task 3, 2026-10-25 |
 | (none) | `render.upload.frameBudgetPercent` | percent of the upload ring slot one frame's first-use uploads may take, latched with render.uploadRingBytesPerFrame; a payload over the cap takes dedicated staging, at most one per frame (RenderBudgetSettings.hpp; Game Dev; Restart; 10..100; default 50) | 3D-readiness Plan C Task 5 fix round 1, 2026-11-06 |
@@ -1651,6 +1652,7 @@ Tunables inside the stores that are not already listed under the viewport and la
 | TextEditor/TextSettings.hpp | ensure final newline on save | off | SETTING | editor.text.ensureFinalNewline | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
 | TextEditor/TextSettings.hpp | trim trailing whitespace on save | off | SETTING | editor.text.trimTrailingWhitespace | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
 | TextEditor/TextSettings.hpp | external-change poll interval | 1 s | SETTING | editor.text.watchPollSeconds | TextSettings | Editor Dev | Pref-M | Live | 0.05..60 | N | spec s5.3 "debounced" (TE2-2; appends act at once, CANON D6); = editor.assets.watchPollSeconds' cadence |
+| TextEditor/TextSettings.hpp (TextFollowSettings) | replacement settle cap | 2000 ms (TE2-17 Step 3b measures) | SETTING | editor.text.follow.maxDebounceMs | TextFollowSettings | Editor Dev | Pref-M | Live | 250..60000 | N | text editor D-R10 (TE2-17): a rewrite / truncation / rotation still changing this long after it was first seen loads as it is; s8 amendment (spec rev 7) |
 
 ### Existing cvars (e)
 

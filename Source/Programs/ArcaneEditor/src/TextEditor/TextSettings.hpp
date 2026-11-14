@@ -70,6 +70,15 @@ namespace Arcane::Editor
         double          watchPollSeconds       = 1.0;                // external-change poll; appends land at once, rewrites once settled (TE2-17, D-R10) (Dev)
     };
 
+    // editor.text.follow.* (D-R10). A field's cvar is <category>.<field>, so the
+    // dotted name lives in its own one-field block (category editor.text.follow).
+    struct TextFollowSettings
+    {
+        // A replacement (rewrite, truncation, rotation) that is still changing this
+        // long after it was first seen loads as it is. Measured: TE2-17 Step 3b.
+        std::uint32_t maxDebounceMs = 2000;
+    };
+
     [[nodiscard]] inline Text::UndoPolicy ToUndoPolicy(const TextSettings& s) noexcept
     {
         Text::UndoPolicy p;
