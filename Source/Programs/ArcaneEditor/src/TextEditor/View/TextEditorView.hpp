@@ -75,6 +75,9 @@ namespace Arcane::Editor
         void Focus() { m_wantFocus = true; }
         void RevealOffset(Text::ByteOffset offset, bool center) { m_pendingReveal = { offset, center }; }
         [[nodiscard]] bool KeyboardActive() const noexcept { return m_facts.keyboardActive; }
+        // The owning document was not drawn this frame (a hidden tab): a view that held the
+        // keyboard gives it up -- command mode off, IME allowed -- since Draw cannot notice.
+        void DropKeyboard();
         [[nodiscard]] float Zoom() const noexcept { return m_zoom; }
         void SetZoom(float zoom);
         [[nodiscard]] const TextViewFacts& Facts() const noexcept { return m_facts; }

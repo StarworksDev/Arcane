@@ -56,6 +56,12 @@ namespace Arcane::Editor
         // inside a document?" one keypress would save the document AND the
         // scene. DocumentHost::FocusedDoc is that question.
         virtual bool WindowFocused() const { return false; }
+        // True while this document answers the shared verbs itself (edit.undo /
+        // redo / cut / copy / paste, document.close) through PressedInWindow --
+        // a text document whose view owns the keyboard. The app's Global route
+        // (the scene's undo stack, the entity clipboard, the Global close)
+        // stands down while the focused document says so (text editor spec s7).
+        [[nodiscard]] virtual bool OwnsSharedVerbs() const { return false; }
 
         // Per-frame: advance async work (compiles, previews). dt in seconds.
         virtual void Tick(double dt) {}

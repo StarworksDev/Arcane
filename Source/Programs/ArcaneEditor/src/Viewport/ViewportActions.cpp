@@ -14,7 +14,7 @@ namespace Arcane::Editor
         p.copy          = a.Pressed("edit.copy");
         p.paste         = a.Pressed("edit.paste");
         p.duplicate     = a.Pressed("edit.duplicate");
-        p.closeDocument = a.Pressed("document.close");
+        p.closeDocument = a.Pressed("document.close") || a.Pressed("document.closeAlt");
         p.perspective   = a.Pressed("editor.view.perspective");
         p.ortho2D       = a.Pressed("editor.view.ortho2D");
         p.frameSelected = a.Pressed("editor.view.frameSelected");

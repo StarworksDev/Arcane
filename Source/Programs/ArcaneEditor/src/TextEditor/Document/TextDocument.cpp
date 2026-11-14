@@ -2,6 +2,7 @@
 
 #include "Input/EditorActions.hpp"
 #include "TextEditor/TextSettings.hpp"
+#include "TextEditor/View/TextInputHook.hpp"
 
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Core/Constant.hpp>
@@ -1033,6 +1034,45 @@ namespace Arcane::Editor
         }
     }
 
+    void TextDocument::ApplySharedVerbs(const TextSharedVerbs& v, bool& requestClose)
+    {
+        TextModel& model = Model();
+        Text::TextCommands cmds(Buffer(), model.selections, DefaultEditContext(model));
+        bool moved = false;
+        if (v.undo && !ReadOnly())
+            moved |= cmds.Undo();
+        if (v.redo && !ReadOnly())
+            moved |= cmds.Redo();
+        if (v.copy || v.cut)
+        {
+            const std::vector<std::string> parts = cmds.CopySelections();
+            if (std::any_of(parts.begin(), parts.end(), [](const std::string& s) { return !s.empty(); }))
+            {
+                CopyToClipboard(m_services.clipboard, parts);
+                if (v.cut && !ReadOnly())
+                {
+                    cmds.DeleteSelections();
+                    moved = true;
+                }
+            }
+        }
+        if (v.paste && !ReadOnly() && m_services.clipboard.get)
+        {
+            const std::string clip = NormalizeClipboardText(m_services.clipboard.get());
+            if (!clip.empty())
+            {
+                // One part per cursor (equal counts distribute, else the whole text at each); one undo step.
+                const std::vector<std::string> perCursor = PasteForCursors(clip, model.selections.Size());
+                cmds.InsertPerSelection(perCursor);
+                moved = true;
+            }
+        }
+        if (moved)
+            View().RevealOffset(model.selections.Primary().head, false);
+        if (v.close)
+            requestClose = true;
+    }
+
     void TextDocument::Draw(bool& requestClose)
     {
         bool open = true;
@@ -1041,6 +1081,9 @@ namespace Arcane::Editor
         if (!visible)
         {
             m_windowFocused = false;
+            // A hidden tab is not drawn, so the view cannot notice it lost the keyboard:
+            // hand command mode and the IME back here (ledger carry a).
+            m_view->DropKeyboard();
             ImGui::End();
             requestClose = !open;
             return;
@@ -1055,7 +1098,12 @@ namespace Arcane::Editor
         }
         DrawBanner();
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
+        bool closeVerb = false;
+        // AltGr held is text, never a chord (spec s5.5): no shared verb fires.
+        const bool altGr = TextInputHook::Get().Layout().hasAltGr && ImGui::IsKeyDown(ImGuiKey_RightAlt);
+        if (m_view->KeyboardActive() && !altGr)
+            ApplySharedVerbs(ReadTextSharedVerbs(keys), closeVerb);
         ImGui::End();
-        requestClose = !open;
+        requestClose = !open || closeVerb;
     }
 }

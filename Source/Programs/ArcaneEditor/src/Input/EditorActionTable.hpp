@@ -11,7 +11,7 @@
 
 namespace Arcane::Editor
 {
-    inline constexpr std::array<EditorActionDesc, 50> kEditorActionTable = { {
+    inline constexpr std::array<EditorActionDesc, 51> kEditorActionTable = { {
         // Global (the SDL route, EditorAppFrame's input phase)
         { "edit.undo",                 "Undo",                ActionContext::Global,        "Ctrl+Z" },
         { "edit.redo",                 "Redo",                ActionContext::Global,        "Ctrl+Y" },
@@ -24,6 +24,7 @@ namespace Arcane::Editor
         { "edit.paste",                "Paste",               ActionContext::Global,        "Ctrl+V" },
         { "edit.duplicate",            "Duplicate",           ActionContext::Global,        "Ctrl+D" },
         { "document.close",            "Close Document",      ActionContext::Global,        "Ctrl+W" },
+        { "document.closeAlt",         "Close Document (alternate)", ActionContext::Global, "Ctrl+F4" },   // text editor spec s7: closing never depends on Ctrl+W (vim repurposes it)
         { "editor.view.perspective",   "Perspective View",    ActionContext::Global,        "Alt+G" },
         { "editor.view.ortho2D",       "2D View",             ActionContext::Global,        "Alt+J" },
         { "editor.view.frameSelected", "Frame Selection",     ActionContext::Global,        "F" },

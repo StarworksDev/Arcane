@@ -22,7 +22,7 @@ TEST_CASE("Action table: every entry is unique, named and parses to a bound chor
         CHECK(c->Bound());
         CHECK_FALSE(ReservedChordReason(*c).has_value());
     }
-    CHECK(ids.size() == 50);
+    CHECK(ids.size() == 51);
 }
 
 TEST_CASE("Action table: as shipped nothing is in conflict, and every same-context overlap is a designed one", "[shortcuts]")
@@ -68,4 +68,5 @@ TEST_CASE("Action table: menu text is today's menu text", "[shortcuts]")
     CHECK(actions.MenuShortcut("outliner.delete") == "Del");
     CHECK(actions.MenuShortcut("input.rebind") == "Enter");
     CHECK(actions.MenuShortcut("document.close") == "Ctrl+W");
+    CHECK(actions.MenuShortcut("document.closeAlt") == "Ctrl+F4");
 }

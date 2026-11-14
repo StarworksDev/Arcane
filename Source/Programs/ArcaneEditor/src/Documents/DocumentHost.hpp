@@ -83,6 +83,12 @@ namespace Arcane::Editor
         EditorDocument* FocusedDoc() const;
         // Ctrl+W targets the focused document, or the last one that held focus.
         [[nodiscard]] EditorDocument* CloseTarget() const;
+        // The focused document answers the shared verbs itself (EditorDocument::OwnsSharedVerbs). One frame behind, as FocusedDoc.
+        [[nodiscard]] bool DocumentOwnsSharedVerbs() const
+        {
+            const EditorDocument* d = FocusedDoc();
+            return d && d->OwnsSharedVerbs();
+        }
         // Called after drawing documents; tests also use it with fake focus.
         void NoteFocus();
 

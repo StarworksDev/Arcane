@@ -1229,7 +1229,8 @@ namespace Arcane::Editor
         const bool noOpenTxn = !m_undo->InTransaction();
         const bool barred    = Arcane::Editor::UndoBarred(InPlayMode());   // the ONE Play barrier (s3.3b)
         Arcane::Editor::DispatchSceneUndoKeys(*m_undo, !barred && noOpenTxn, InPlayMode(),
-            m_undo->InTransaction(), Arcane::Editor::SettingsWindowFocused(), keys.undo, keys.redo);
+            m_undo->InTransaction(), Arcane::Editor::SettingsWindowFocused() || m_documents.DocumentOwnsSharedVerbs(),   // a text document owns Ctrl+Z / Ctrl+Y (text editor spec s7)
+            keys.undo, keys.redo);
         fs.scNewScene      = keys.newScene;
         fs.scOpenScene     = keys.openScene;
         fs.scSaveScene     = keys.saveScene;
@@ -3287,7 +3288,8 @@ namespace Arcane::Editor
         // only while the Asset Browser does NOT own the keys (last frame's
         // answer -- the Browser draws after this), so Ctrl+D in the Browser
         // no longer duplicates the selected entity.
-        Arcane::Editor::FoldEntityClipboardShortcuts(menuReq, { fs.scCut, fs.scCopy, fs.scPaste, fs.scDuplicate }, m_browserOwnsEditKeys);
+        Arcane::Editor::FoldEntityClipboardShortcuts(menuReq, { fs.scCut, fs.scCopy, fs.scPaste, fs.scDuplicate },
+                                                     m_browserOwnsEditKeys || m_documents.DocumentOwnsSharedVerbs());
         // Edit -> clipboard (spec II.B), delegated to the shared functions
         // promoted in EditorPanels.cpp/.hpp -- the menu-bar consume, the
         // keybinds (folded in above), and the Outliner's context menus all
@@ -3394,7 +3396,7 @@ namespace Arcane::Editor
         menuReq.saveScene |= (fs.scSaveScene && !docOwnsSave);
 
         // Both the shortcut and menu use the normal document close flow.
-        menuReq.closeDocument |= fs.scCloseDocument;
+        menuReq.closeDocument |= fs.scCloseDocument && !m_documents.DocumentOwnsSharedVerbs();   // the text document closes itself (PressedInWindow)
         if (menuReq.closeDocument)
             if (Arcane::Editor::EditorDocument* doc = m_documents.CloseTarget())
                 m_documents.RequestClose(doc);

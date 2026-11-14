@@ -16,6 +16,8 @@
 #include <Arcane/Text/Core/FileCodec.hpp>
 #include "TextEditor/Document/TextChangeClassifier.hpp"
 #include "TextEditor/Document/TextFileIO.hpp"
+#include "TextEditor/TextActions.hpp"
+#include "TextEditor/View/TextClipboard.hpp"
 #include "TextEditor/View/TextEditorView.hpp"
 #include "TextEditor/View/TextModel.hpp"
 
@@ -97,6 +99,7 @@ namespace Arcane::Editor
         // D-R7: assigned ONLY by TE6-12's ComposeTextAfterSave (grammar reload +
         // asset reload chained there); no other code assigns it.
         std::function<void(TextDocument&)>                       afterSave;
+        TextClipboard                                            clipboard = ImGuiTextClipboard();   // tests inject a fake
     };
 
     class TextDocument final : public EditorDocument
@@ -112,6 +115,10 @@ namespace Arcane::Editor
         bool Save() override;
         SaveGestureResult RequestSave() override;
         bool WindowFocused() const override { return m_windowFocused; }
+        // While the view owns the keyboard this document answers the shared verbs itself (spec s7).
+        bool OwnsSharedVerbs() const override { return m_view && m_view->KeyboardActive(); }
+        // Undo/redo on THIS document's history; cut/copy/paste per cursor; close. Public for tests.
+        void ApplySharedVerbs(const TextSharedVerbs& verbs, bool& requestClose);
         void Draw(bool& requestClose) override;
         void NoteMoved(const std::filesystem::path& newPath) override;
         void NoteReopened() override;

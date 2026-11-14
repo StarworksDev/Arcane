@@ -83,6 +83,14 @@ namespace Arcane::Editor
             ReleaseKeyboard();   // a view torn down while it owned the keyboard leaves the hook as a text field expects it
     }
 
+    void TextEditorView::DropKeyboard()
+    {
+        if (!m_facts.keyboardActive)
+            return;
+        ReleaseKeyboard();
+        m_facts.keyboardActive = false;
+    }
+
     void TextEditorView::ReleaseKeyboard()
     {
         // The hook is process-wide: in command mode it swallows WM_DEADCHAR, and with

@@ -1588,6 +1588,7 @@ The ImGui-routed checks (11 files) and the raw-scancode route in `EditorAppFrame
 | Widgets/PropertyGrid.cpp:324 | Escape (mid-drag) | Revert the numeric drag | Inspector | propertyGrid.cancelDrag |
 | App/EditorAppFrame.cpp:3447 | Escape / Enter | Dismiss error modal | Modal | modal.confirm / modal.cancel |
 | App/EditorAppFrame.cpp:3588 | Escape | Cancel unsaved-changes modal | Modal | modal.cancel |
+| TextEditor/TextActions.cpp (text editor TE2-18) | Ctrl+F4 | Close the focused document (works in every vim mode) | Global | document.closeAlt |
 
 Related shortcut timing tunable:
 
