@@ -340,7 +340,8 @@ namespace Arcane::Editor
 
     std::string TextDocument::ReadOnlyReasonText() const
     {
-        return m_services.readOnlyReason ? m_services.readOnlyReason(m_canonical) : std::string("it may be under version control");
+        const std::filesystem::path& about = m_pendingSaveAs ? m_pendingSaveAs->target : m_canonical;
+        return m_services.readOnlyReason ? m_services.readOnlyReason(about) : std::string("it may be under version control");
     }
 
     std::string TextDocument::HoldersMessage(const std::string& name, const std::vector<FileHolder>& holders) const
@@ -394,10 +395,15 @@ namespace Arcane::Editor
         ShowNote(std::string("Saved '") + Utf8(target.filename()) + "' as " + EncodingLabel(encoding) + " (it was " + was + ").");
     }
 
-    bool TextDocument::Save() { return SaveWith(SaveMode::Atomic); }
+    bool TextDocument::Save()
+    {
+        m_pendingSaveAs.reset();   // a new save of the original supersedes a failed Save As
+        return SaveWith(SaveMode::Atomic);
+    }
 
     SaveGestureResult TextDocument::RequestSave()
     {
+        m_pendingSaveAs.reset();
         if (SaveWith(SaveMode::Atomic))
             return SaveGestureResult::Saved;
         return m_banner.kind == TextBannerKind::SaveHolders ? SaveGestureResult::Deferred : SaveGestureResult::Refused;
@@ -436,6 +442,11 @@ namespace Arcane::Editor
 
     bool TextDocument::SaveAs(const std::filesystem::path& target, std::optional<Text::TextEncoding> as)
     {
+        return SaveAsWith(target, SaveMode::Atomic, as);
+    }
+
+    bool TextDocument::SaveAsWith(const std::filesystem::path& target, SaveMode mode, std::optional<Text::TextEncoding> as)
+    {
         if (ReadOnly())
             return false;
         // Finding 2.16: one tab per file (spec s5.3) -- a Save As onto a file another
@@ -449,6 +460,8 @@ namespace Arcane::Editor
             return false;
         }
         NotifyOutsideChange();   // rev-2 A10: the trim / final-newline transforms may edit the buffer
+        // Any banner this attempt raises belongs to THIS target: its buttons save here.
+        m_pendingSaveAs = PendingSaveAs{ targetKey, as };
         const Text::TextEncoding encoding = as.value_or(m_encoding);
         const std::expected<std::string, Text::EncodeError> encoded = EncodeForSave(encoding);
         if (!encoded)
@@ -460,16 +473,20 @@ namespace Arcane::Editor
         const std::string& held = (encoding == m_encoding) ? m_heldRaw : noHeld;
         const std::string bytes = *encoded + held;
         SaveRequest req;
-        req.target = target;
+        req.target = targetKey;   // canonical, like the open-elsewhere check (carry b)
         req.bytes = bytes;
+        req.mode = mode;
         const SaveOutcome out = SaveFileBytes(req, m_services.saveOps ? *m_services.saveOps : RealSaveFileOps());
         if (!SavedOk(out.status))
-            return HandleSaveOutcome(out, bytes, held.size(), encoding, target);
+            return HandleSaveOutcome(out, bytes, held.size(), encoding, targetKey);
+        m_pendingSaveAs.reset();
         m_path = target;
         m_canonical = CanonicalFilePath(target).value_or(target);
         m_guid = m_services.peekGuid ? m_services.peekGuid(m_canonical) : Arcane::Guid::Nil();
+        m_lastExternalWrite.reset();   // both belong to the file we left
+        m_aclNoteShown = false;
         Retitle();
-        const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, target);
+        const bool ok = HandleSaveOutcome(out, bytes, held.size(), encoding, targetKey);
         if (m_services.identityChanged)
             m_services.identityChanged(*this);
         if (ok && m_services.afterSave)
@@ -538,6 +555,17 @@ namespace Arcane::Editor
         return false;
     }
 
+    void TextDocument::SaveByRoute(SaveMode mode, std::optional<Text::TextEncoding> as)
+    {
+        if (m_pendingSaveAs)
+        {
+            const PendingSaveAs pending = *m_pendingSaveAs;   // SaveAsWith overwrites it
+            (void)SaveAsWith(pending.target, mode, as ? as : pending.as);
+        }
+        else
+            (void)SaveWith(mode, as);
+    }
+
     void TextDocument::ApplyBannerAction(TextBannerAction a)
     {
         switch (a)
@@ -546,7 +574,7 @@ namespace Arcane::Editor
             (void)ReopenWithEncoding(Text::TextEncoding::Windows1252);
             break;
         case TextBannerAction::Retry:
-            (void)SaveWith(SaveMode::Atomic);
+            SaveByRoute(SaveMode::Atomic, std::nullopt);
             break;
         case TextBannerAction::SaveAs:
             if (m_services.requestSaveAsPath)
@@ -555,24 +583,25 @@ namespace Arcane::Editor
         case TextBannerAction::RemoveReadOnlyAndSave:
             // The confirmation repeats the readOnlyReason phrase verbatim (TE6-22's tests rely on it).
             m_banner.confirmingRemoveReadOnly = true;
-            m_banner.message = "Remove the read-only flag from '" + Name() + "' and save? " + ReadOnlyReasonText()
+            m_banner.message = "Remove the read-only flag from '" + (m_pendingSaveAs ? Utf8(m_pendingSaveAs->target.filename()) : Name()) + "' and save? " + ReadOnlyReasonText()
                              + " -- if a version control system locked it, your change may be lost or conflict.";
             break;
         case TextBannerAction::ConfirmRemoveReadOnly:
-            (void)SaveWith(SaveMode::RemoveReadOnlyThenAtomic);
+            SaveByRoute(SaveMode::RemoveReadOnlyThenAtomic, std::nullopt);
             break;
         case TextBannerAction::OverwriteInPlace:
-            (void)SaveWith(SaveMode::OverwriteInPlace);
+            SaveByRoute(SaveMode::OverwriteInPlace, std::nullopt);
             break;
         case TextBannerAction::SaveAnyway:
-            (void)SaveWith(SaveMode::AtomicSkipHolderCheck);
+            SaveByRoute(SaveMode::AtomicSkipHolderCheck, std::nullopt);
             break;
         case TextBannerAction::SaveAsUtf8:
             if (m_banner.kind == TextBannerKind::SaveEncodeError)
-                (void)SaveWith(SaveMode::Atomic, Text::TextEncoding::Utf8);   // finding 2.12
+                SaveByRoute(SaveMode::Atomic, Text::TextEncoding::Utf8);   // finding 2.12
             break;
         case TextBannerAction::Cancel:
         case TextBannerAction::Dismiss:
+            m_pendingSaveAs.reset();
             m_banner = {};
             break;
         }

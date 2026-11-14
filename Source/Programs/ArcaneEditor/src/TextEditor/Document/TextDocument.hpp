@@ -182,6 +182,19 @@ namespace Arcane::Editor
         void DrawBanner();
         // `as`: write in that encoding and adopt it on success (SaveAsUtf8).
         bool SaveWith(SaveMode mode, std::optional<Text::TextEncoding> as = std::nullopt);
+        // Save As by `mode` (the banner buttons of a failed Save As route here: they save to
+        // the pending target, never to the original file).
+        bool SaveAsWith(const std::filesystem::path& target, SaveMode mode, std::optional<Text::TextEncoding> as);
+        // A banner button's save: to the pending Save As target when the banner came from a
+        // failed Save As, else to this document's own file.
+        void SaveByRoute(SaveMode mode, std::optional<Text::TextEncoding> as);
+        // A failed Save As leaves its banner pointing at this target + requested encoding.
+        struct PendingSaveAs
+        {
+            std::filesystem::path             target;   // canonical key (the typed path for a new file)
+            std::optional<Text::TextEncoding> as;
+        };
+        std::optional<PendingSaveAs> m_pendingSaveAs;
         // `bytes` is the whole file as written (body + the held UTF-16 tail, `heldLen`
         // bytes); `encoding` is adopted on success, before the stamp is synced.
         bool HandleSaveOutcome(const SaveOutcome& out, const std::string& bytes, std::size_t heldLen,

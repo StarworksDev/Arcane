@@ -450,4 +450,137 @@ TEST_CASE("text save flow: the held UTF-16 tail is written back by overwrite in 
     CHECK(doc->Save());
     CHECK(Read(q) == std::string("\xFF\xFE" "a\0" "b\0" "c\0" "d\0" "\n\0", 12) + stub);
 }
+
+// Fix round 1 (I1): the buttons of a banner raised by a FAILED Save As save to THAT target.
+TEST_CASE("text save flow: a failed Save As onto a read-only target -- Remove read-only acts on the target, never the original", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-saveas-ro");
+    const std::filesystem::path p = s.dir / "orig.txt";
+    const std::filesystem::path t = s.dir / "target.txt";
+    WriteAll(p, "orig\n");
+    WriteAll(t, "tgt\n");
+    REQUIRE(::SetFileAttributesW(p.c_str(), FILE_ATTRIBUTE_READONLY));
+    REQUIRE(::SetFileAttributesW(t.c_str(), FILE_ATTRIBUTE_READONLY));
+    auto doc = OpenOrFail(p);
+    Type(*doc, 0, "x");
+    CHECK_FALSE(doc->SaveAs(t));
+    REQUIRE(doc->Banner().kind == TextBannerKind::SaveReadOnly);
+    CHECK(doc->Banner().message.find("target.txt") != std::string::npos);
+
+    doc->ApplyBannerAction(A::RemoveReadOnlyAndSave);
+    REQUIRE(doc->Banner().confirmingRemoveReadOnly);
+    CHECK(doc->Banner().message.find("target.txt") != std::string::npos);   // names the target, not orig.txt
+    CHECK(doc->Banner().message.find("orig.txt") == std::string::npos);
+
+    // Cancel clears the route: a later Retry would act on the original, so nothing is pending.
+    doc->ApplyBannerAction(A::Cancel);
+    CHECK(doc->Banner().kind == TextBannerKind::None);
+    CHECK(Read(t) == "tgt\n");
+
+    CHECK_FALSE(doc->SaveAs(t));
+    doc->ApplyBannerAction(A::RemoveReadOnlyAndSave);
+    doc->ApplyBannerAction(A::ConfirmRemoveReadOnly);
+    CHECK_FALSE(doc->Dirty());
+    CHECK(Read(t) == "xorig\n");
+    CHECK((StatFile(t).attributes & FILE_ATTRIBUTE_READONLY) == 0);
+    CHECK(Read(p) == "orig\n");
+    CHECK((StatFile(p).attributes & FILE_ATTRIBUTE_READONLY) != 0);
+    CHECK(doc->CanonicalPath() == *CanonicalFilePath(t));                  // the identity moved
+}
+
+TEST_CASE("text save flow: Save as UTF-8 after a failed Save As targets the copy, not the original", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-saveas-utf8");
+    const std::filesystem::path p = s.dir / "legacy.txt";
+    const std::string original = "caf\xE9\r\n";
+    WriteAll(p, original);
+    auto doc = OpenOrFail(p);
+    doc->ApplyBannerAction(A::ReopenAs1252);
+    Type(*doc, 0, "\xE4\xB8\xAD");
+    const std::filesystem::path copy = s.dir / "copy.txt";
+    CHECK_FALSE(doc->SaveAs(copy));
+    REQUIRE(doc->Banner().kind == TextBannerKind::SaveEncodeError);
+    doc->ApplyBannerAction(A::SaveAsUtf8);
+    CHECK_FALSE(doc->Dirty());
+    CHECK(Read(copy) == "\xE4\xB8\xAD" "caf\xC3\xA9\r\n");
+    CHECK(Read(p) == original);                                            // untouched
+    CHECK(doc->CanonicalPath() == *CanonicalFilePath(copy));
+    CHECK(doc->Encoding() == Arcane::Text::TextEncoding::Utf8);
+}
+
+TEST_CASE("text save flow: an encoding-changing save drops the held UTF-16 tail", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-held-drop");
+    const std::filesystem::path p = s.dir / "held.log";
+    const std::string stub("\x3D\xD8", 2);
+    WriteAll(p, std::string("\xFF\xFE" "a\0", 4) + stub);
+    auto doc = OpenOrFail(p);
+    Type(*doc, 1, "b");
+    const std::filesystem::path q = s.dir / "utf8.txt";
+    CHECK(doc->SaveAs(q, Arcane::Text::TextEncoding::Utf8));
+    CHECK(Read(q) == "ab");                                                // no stub bytes
+    Type(*doc, 2, "c");
+    CHECK(doc->Save());
+    CHECK(Read(q) == "abc");                                               // and none on the next save
+}
+
+TEST_CASE("text save flow: the open-elsewhere refusal does not run the outside-change hook", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-outside-elsewhere");
+    const std::filesystem::path p = s.dir / "a.txt";
+    const std::filesystem::path q = s.dir / "b.txt";
+    WriteAll(p, "a\n");
+    WriteAll(q, "b\n");
+    TextDocumentServices services;
+    services.saveAsTargetOpenElsewhere = [](TextDocument&, const std::filesystem::path&) { return true; };
+    auto doc = OpenOrFail(p, services);
+    int calls = 0;
+    doc->SetOutsideChangeHook([&] { ++calls; });
+    CHECK_FALSE(doc->SaveAs(q));
+    CHECK(calls == 0);
+}
+
+TEST_CASE("text save flow: a successful Save As forgets the old file's recent write", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-saveas-reset");
+    const std::filesystem::path p = s.dir / "a.txt";
+    WriteAll(p, "a\n");
+    double clock = 100.0;
+    TextDocumentServices services;
+    services.now = [&] { return clock; };
+    auto doc = OpenOrFail(p, services);
+    Type(*doc, 0, "x");
+    doc->NoteExternalWrite();
+    CHECK(doc->SaveAs(s.dir / "b.txt"));
+    Type(*doc, 0, "y");
+    CHECK(doc->RequestSave() == SaveGestureResult::Saved);                 // not Deferred by a's write
+}
+
+TEST_CASE("text save flow: an ACL denial offers Save As / Cancel only; the no-ACL note is said once", "[text-doc]")
+{
+    const ScratchDir s("arcane-te2-flow-acl");
+    const std::filesystem::path p = s.dir / "a.txt";
+    WriteAll(p, "a\n");
+    TextDocumentServices services;
+    services.saveOps = &kFakeOps;
+    auto doc = OpenOrFail(p, services);
+    Type(*doc, 0, "x");
+
+    g_replaceError = ERROR_ACCESS_DENIED;
+    g_renameToBackup = false;
+    CHECK(doc->RequestSave() == SaveGestureResult::Refused);
+    CHECK(doc->Banner().kind == TextBannerKind::SaveAccessDenied);
+    CHECK(BannerActions(doc->Banner()) == std::vector<A>{ A::SaveAs, A::Cancel });
+    CHECK(doc->Dirty());
+    doc->ApplyBannerAction(A::Cancel);
+    CHECK(doc->Banner().kind == TextBannerKind::None);
+
+    g_replaceError = ERROR_INVALID_FUNCTION;
+    CHECK(doc->Save());
+    CHECK(doc->Note().find("permissions") != std::string::npos);
+    doc->ShowNote("");
+    Type(*doc, 0, "y");
+    CHECK(doc->Save());
+    CHECK(doc->Note().empty());                                            // said once
+}
 #endif   // _WIN32
