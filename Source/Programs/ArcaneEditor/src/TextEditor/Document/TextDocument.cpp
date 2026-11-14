@@ -646,6 +646,22 @@ namespace Arcane::Editor
         }
     }
 
+    void TextDocument::GoTo(Text::Point at)
+    {
+        const Text::Rope& text = Model().buffer.Text();
+        const std::uint32_t row = std::min(at.row, text.LineCount() - 1);
+        const Text::ByteOffset o = std::min<Text::ByteOffset>(text.LineStart(row) + at.col, text.LineEnd(row));
+        Text::TextCommands(Model().buffer, Model().selections, DefaultEditContext(Model()))
+            .SetSelections({ Text::Selection{ 0, o, o, std::nullopt } });
+        View().RevealOffset(o, true);   // centred (spec s9)
+    }
+
+    void TextDocument::RevealPoint(std::uint32_t row, std::uint32_t col)
+    {
+        GoTo(Text::Point{ row, col });
+        View().Focus();
+    }
+
     void TextDocument::NoteMoved(const std::filesystem::path& newPath)
     {
         m_path = newPath;

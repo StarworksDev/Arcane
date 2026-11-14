@@ -99,6 +99,13 @@ namespace Arcane::Editor
         // T5 s7.11: the file moved. Assign the path, recompute the stem-fallback title, rebuild the label keeping
         // "###<kind>doc_<guid>" (the dock slot holds). PURE, so no new kind can keep the save-writes-the-old-path bug.
         virtual void NoteMoved(const std::filesystem::path& newPath) = 0;
+        // The canonical file path this document is keyed by (text documents,
+        // spec s5.3: GetFinalPathNameByHandleW). Empty = keyed by its Guid only,
+        // like every asset editor.
+        [[nodiscard]] virtual std::filesystem::path CanonicalPath() const { return {}; }
+        // DocumentHost::OpenAt (spec s9): put the primary cursor at (row, byte
+        // column), 0-based, and centre it. Default: nothing to move.
+        virtual void RevealPoint(std::uint32_t /*row*/, std::uint32_t /*col*/) {}
         // T5 s7.5: unsaved data's references, from typed data
         virtual std::vector<Arcane::Guid> LiveReferences() const { return {}; }
 

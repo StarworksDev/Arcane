@@ -10,11 +10,14 @@
 #include "Documents/EditorDocument.hpp"
 
 #include <Arcane/Guid.hpp>
+#include <Arcane/Text/Core/Rope.hpp>
 
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -27,6 +30,11 @@ namespace Arcane::Editor
             std::function<std::unique_ptr<EditorDocument>(const std::filesystem::path&)>;
         // Cheap asset-identity probe (no document construction). Nil = unknown.
         using PeekGuid = std::function<Arcane::Guid(const std::filesystem::path&)>;
+        // The canonical key of a path (spec s5.3). The app passes
+        // CanonicalFilePath (GetFinalPathNameByHandleW); default: the
+        // lexically normal absolute path.
+        using PathCanonicalizer = std::function<std::filesystem::path(const std::filesystem::path&)>;
+        using GuidResolver = std::function<std::optional<std::filesystem::path>(const Arcane::Guid&)>;
 
         // Lifecycle observer (inspector-ownership arc): the app registers each
         // opened document as an Inspector source and releases it on close.
@@ -55,6 +63,34 @@ namespace Arcane::Editor
         // True when an extension factory would take `path` (RegisterFactory's
         // lowercase match) -- the Problems router's "has an editor" fact.
         [[nodiscard]] bool HasFactory(const std::filesystem::path& path) const;
+        // A TEXT route for `extension` (TE2-20's explicit text extensions): registered
+        // exactly like RegisterFactory (OpenPath and HasFactory take it), but it is
+        // not a dedicated editor -- HasDedicatedFactory never counts it (TE6-12, TE7-9).
+        void RegisterTextFactory(std::string extension, OpenFactory factory);
+        // True when a DEDICATED editor's extension factory (RegisterFactory) takes
+        // `path`: never a text route (RegisterTextFactory), never the fallback.
+        // Open as Text locks exactly these (spec s5.4); FileOpener's
+        // hasDedicatedEditor fact is this (spec s5.6). Case-insensitive like HasFactory.
+        [[nodiscard]] bool HasDedicatedFactory(const std::filesystem::path& path) const;
+        void SetPathCanonicalizer(PathCanonicalizer fn) { m_canonicalizer = std::move(fn); }
+        // The fallback for a path no extension factory claims (spec s5.3).
+        // `claims` is HasFactory's cheap answer (no file read); the factory
+        // itself may still refuse (null) -- a binary file, say.
+        void SetFallbackFactory(OpenFactory factory, std::function<bool(const std::filesystem::path&)> claims)
+        {
+            m_fallback = std::move(factory);
+            m_fallbackClaims = std::move(claims);
+        }
+        void SetGuidResolver(GuidResolver resolver) { m_guidResolver = std::move(resolver); }
+        // Spec s9: open or focus `path`, put its primary cursor at `at`
+        // (0-based row, byte column) and centre it (EditorDocument::RevealPoint).
+        // Null when nothing opens it: no extension factory and the fallback
+        // does not claim it (a C/C++ source until TE7-9), or the factory refused.
+        EditorDocument* OpenAt(const std::filesystem::path& path, const Arcane::Text::Point& at);
+        EditorDocument* OpenAt(const Arcane::Guid& guid, const Arcane::Text::Point& at);
+        [[nodiscard]] EditorDocument* FindByCanonicalPath(const std::filesystem::path& canonical);
+        // `doc`'s canonical path changed (Save As, a move): key it again.
+        void RefreshCanonicalKey(EditorDocument& doc);
 
         // ---- list --------------------------------------------------------
         EditorDocument* Add(std::unique_ptr<EditorDocument> doc);
@@ -136,16 +172,25 @@ namespace Arcane::Editor
 
     private:
         void Close(EditorDocument* doc);   // erase from the list (destroys it)
+        [[nodiscard]] std::filesystem::path Canonical(const std::filesystem::path& p) const;
+        void IndexCanonical(EditorDocument* doc);
+        void UnindexCanonical(const EditorDocument* doc);
 
         struct Route
         {
             std::string ext;
             OpenFactory factory;
             PeekGuid    peek;   // may be null
+            bool        text = false;   // RegisterTextFactory: a text route, not a dedicated editor
         };
 
         std::vector<std::unique_ptr<EditorDocument>> m_docs;
         std::vector<Route> m_factories;
+        PathCanonicalizer m_canonicalizer;
+        OpenFactory       m_fallback;
+        std::function<bool(const std::filesystem::path&)> m_fallbackClaims;
+        GuidResolver      m_guidResolver;
+        std::unordered_map<std::filesystem::path::string_type, EditorDocument*> m_byCanonical;
         DocumentObserver m_observer;
         EditorDocument* m_pendingClose = nullptr;
         // The document OpenPath last resolved, owed a window focus on its next

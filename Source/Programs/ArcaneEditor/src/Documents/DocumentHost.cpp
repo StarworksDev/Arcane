@@ -27,8 +27,49 @@ namespace Arcane::Editor
                                      std::move(peek) });
     }
 
+    std::filesystem::path DocumentHost::Canonical(const std::filesystem::path& p) const
+    {
+        if (m_canonicalizer)
+            return m_canonicalizer(p);
+        std::error_code ec;
+        const std::filesystem::path abs = std::filesystem::absolute(p, ec);
+        return (ec ? p : abs).lexically_normal();
+    }
+
+    void DocumentHost::IndexCanonical(EditorDocument* doc)
+    {
+        const std::filesystem::path c = doc->CanonicalPath();
+        if (!c.empty())
+            m_byCanonical[c.native()] = doc;
+    }
+
+    void DocumentHost::UnindexCanonical(const EditorDocument* doc)
+    {
+        std::erase_if(m_byCanonical, [doc](const auto& kv) { return kv.second == doc; });
+    }
+
+    EditorDocument* DocumentHost::FindByCanonicalPath(const std::filesystem::path& canonical)
+    {
+        const auto it = m_byCanonical.find(canonical.native());
+        return it == m_byCanonical.end() ? nullptr : it->second;
+    }
+
+    void DocumentHost::RefreshCanonicalKey(EditorDocument& doc)
+    {
+        UnindexCanonical(&doc);
+        IndexCanonical(&doc);
+    }
+
     EditorDocument* DocumentHost::OpenPath(const std::filesystem::path& path)
     {
+        // Identity first (spec s5.3): any spelling of an open file focuses its
+        // one tab, before anything is constructed.
+        if (!m_byCanonical.empty())
+            if (EditorDocument* open = FindByCanonicalPath(Canonical(path)))
+            {
+                open->NoteReopened();
+                return m_focusRequest = open;
+            }
         const std::string ext = LowerExt(path);
         for (const Route& route : m_factories)
         {
@@ -59,19 +100,67 @@ namespace Arcane::Editor
                 }
             return m_focusRequest = Add(std::move(doc));
         }
+        // The fallback (spec s5.3): any text file no extension factory claims.
+        if (m_fallback && m_fallbackClaims && m_fallbackClaims(path))
+        {
+            std::unique_ptr<EditorDocument> doc = m_fallback(path);
+            if (!doc)
+                return nullptr;   // the fallback logged why (binary, unreadable, above openMaxMB)
+            if (doc->AssetGuid().IsValid())
+                if (EditorDocument* open = FindByGuid(doc->AssetGuid()))
+                {
+                    open->NoteReopened();
+                    return m_focusRequest = open;
+                }
+            return m_focusRequest = Add(std::move(doc));
+        }
         ARC_WARN("DocumentHost: no editor registered for '{}'", ext);
         return nullptr;
+    }
+
+    EditorDocument* DocumentHost::OpenAt(const std::filesystem::path& path, const Arcane::Text::Point& at)
+    {
+        EditorDocument* doc = OpenPath(path);
+        if (doc)
+            doc->RevealPoint(at.row, at.col);
+        return doc;
+    }
+
+    EditorDocument* DocumentHost::OpenAt(const Arcane::Guid& guid, const Arcane::Text::Point& at)
+    {
+        if (!m_guidResolver)
+            return nullptr;
+        const std::optional<std::filesystem::path> path = m_guidResolver(guid);
+        return path ? OpenAt(*path, at) : nullptr;
     }
 
     bool DocumentHost::HasFactory(const std::filesystem::path& path) const
     {
         const std::string ext = LowerExt(path);
-        return std::any_of(m_factories.begin(), m_factories.end(), [&](const Route& r) { return r.ext == ext; });
+        if (std::any_of(m_factories.begin(), m_factories.end(), [&](const Route& r) { return r.ext == ext; }))
+            return true;
+        return m_fallback && m_fallbackClaims && m_fallbackClaims(path);
+    }
+
+    void DocumentHost::RegisterTextFactory(std::string extension, OpenFactory factory)
+    {
+        // Lowered like LowerExt's side of the match, so ".TXT" and ".txt" are one route.
+        std::transform(extension.begin(), extension.end(), extension.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        m_factories.push_back(Route{ std::move(extension), std::move(factory), nullptr, /*text*/ true });
+    }
+
+    bool DocumentHost::HasDedicatedFactory(const std::filesystem::path& path) const
+    {
+        const std::string ext = LowerExt(path);
+        return std::any_of(m_factories.begin(), m_factories.end(),
+                           [&](const Route& r) { return !r.text && r.ext == ext; });
     }
 
     EditorDocument* DocumentHost::Add(std::unique_ptr<EditorDocument> doc)
     {
         m_docs.push_back(std::move(doc));
+        IndexCanonical(m_docs.back().get());
         if (m_observer.opened) m_observer.opened(*m_docs.back());
         return m_docs.back().get();
     }
@@ -84,7 +173,14 @@ namespace Arcane::Editor
         return nullptr;
     }
 
-    void DocumentHost::NoteAssetMoved(const Arcane::Guid& g, const std::filesystem::path& p) { if (EditorDocument* d = FindByGuid(g)) d->NoteMoved(p); }
+    void DocumentHost::NoteAssetMoved(const Arcane::Guid& g, const std::filesystem::path& p)
+    {
+        if (EditorDocument* d = FindByGuid(g))
+        {
+            d->NoteMoved(p);
+            RefreshCanonicalKey(*d);   // a text document's identity follows the file (spec s5.3)
+        }
+    }
 
     void DocumentHost::CloseForAssetRemoval(EditorDocument* doc)   // T5 s7.5: unsaved, no confirm; a parked gesture commits in the dtor
     {
@@ -184,12 +280,14 @@ namespace Arcane::Editor
         if (m_observer.closing) for (const auto& d : m_docs) m_observer.closing(*d);
         m_docs.clear();
         m_dockPlaced.clear();
+        m_byCanonical.clear();
     }
 
     void DocumentHost::Close(EditorDocument* doc)
     {
         if (m_lastActive == doc) m_lastActive = nullptr;
         m_dockPlaced.erase(doc);   // a reopen docks fresh again
+        UnindexCanonical(doc);
         if (m_observer.closing) m_observer.closing(*doc);
         m_docs.erase(std::remove_if(m_docs.begin(), m_docs.end(),
                                     [doc](const auto& d) { return d.get() == doc; }),

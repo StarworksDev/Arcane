@@ -140,7 +140,16 @@ namespace Arcane::Editor
         // Appends taken from disk since open (no undo entry each; TE6's Follow reads it).
         [[nodiscard]] std::uint64_t AppendCount() const noexcept { return m_appendCount; }
 
-        [[nodiscard]] std::filesystem::path CanonicalPath() const { return m_canonical; }
+        [[nodiscard]] std::filesystem::path CanonicalPath() const override { return m_canonical; }
+        // Go to `at` (0-based row, BYTE column) -- spec s9; CANON B8: the one
+        // go-to-point of an open text document (TE7-9's FileOpener calls it).
+        // The row clamps to the last row and the column to that row's byte
+        // length; every cursor collapses into one there (no text change, no
+        // undo entry), centred in the primary view. TE4-13 extends the body to
+        // unfold a fold that hides the target.
+        void GoTo(Text::Point at);
+        // DocumentHost::OpenAt's hook: GoTo, then focus the primary view.
+        void RevealPoint(std::uint32_t row, std::uint32_t col) override;
         [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
         [[nodiscard]] const std::string& WindowLabel() const noexcept { return m_windowLabel; }
         // The PRIMARY model and view (canonical accessors).
