@@ -423,3 +423,56 @@ TEST_CASE("text view: a mouse-down outside the view releases the keyboard, comma
     draw();
     CHECK(model.selections.Primary().head == 0u);   // the press did not move the caret
 }
+
+TEST_CASE("text view: a button drawn above an active view takes its click in one press-release (TE2-20 fix 1, I2)", "[text-view]")
+{
+    // While the view holds ActiveId, ImGui::ItemHoverable refuses every other item unless
+    // ActiveIdAllowOverlap is set: the banner's Save As button lost its press.
+    ImGuiHarness h;
+    TextModel model(Rope::FromUtf8("abc"));
+    TextEditorView view(model);
+    view.Focus();
+    int clicks = 0;
+    const auto draw = [&]
+    {
+        h.Frame([&]
+        {
+            if (ImGui::SmallButton("Save As..."))
+                ++clicks;
+            view.Draw("##tv", ImVec2(0, 0), false);
+        });
+    };
+    draw();
+    draw();
+    REQUIRE(view.KeyboardActive());
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(20.0f, 14.0f);
+    draw();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    draw();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    draw();
+    CHECK(clicks == 1);
+}
+
+TEST_CASE("text view: a drag that starts inside the view and leaves its rect keeps the keyboard (TE2-20 fix 1, M10)", "[text-view]")
+{
+    ImGuiHarness h;
+    TextModel model(Rope::FromUtf8("alpha\nbravo charlie\n"));
+    TextEditorView view(model);
+    const auto draw = [&] { h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); }); };
+    draw();
+    const TextViewFacts f = view.Facts();
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(f.textOrigin.x + 20.0f, f.textOrigin.y + f.lineHeight * 0.5f);
+    draw();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    draw();
+    REQUIRE(view.KeyboardActive());
+    io.AddMousePosEvent(900.0f, 700.0f);   // drag out of the view and the window
+    draw();
+    draw();
+    CHECK(view.KeyboardActive());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    draw();
+}

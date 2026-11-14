@@ -980,7 +980,7 @@ namespace Arcane::Editor
                 Arcane::Editor::EditorDocument* other = m_documents.FindByCanonicalPath(target);
                 if (!other || other == &self)
                     return false;
-                (void)m_documents.OpenPath(target);   // focuses the open tab (identity first, nothing constructed)
+                m_documents.FocusDocument(*other);
                 return true;
             };
             text.document.clipboard = Arcane::Editor::ImGuiTextClipboard();

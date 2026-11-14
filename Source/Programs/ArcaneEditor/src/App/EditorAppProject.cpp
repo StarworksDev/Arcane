@@ -219,6 +219,9 @@ namespace Arcane::Editor
             return project->ResolveAsset(Arcane::AssetId::FromGuid(g));
         };
         f.hasDocumentFactory = [this](const std::filesystem::path& p) { return m_documents.HasFactory(p); };
+        // An ASSET row opens a document only for a dedicated editor; the text fallback would show the
+        // serialized asset as raw text, so those rows keep Reveal.
+        f.hasDedicatedEditor = [this](const std::filesystem::path& p) { return m_documents.HasDedicatedFactory(p); };
         f.isDirectory = [](const std::filesystem::path& p) { std::error_code ec; return std::filesystem::is_directory(p, ec); };
         f.exists = [](const std::filesystem::path& p) { std::error_code ec; return std::filesystem::exists(p, ec); };
         return f;
@@ -227,11 +230,19 @@ namespace Arcane::Editor
     void EditorApp::BeginTextSaveAs(Arcane::Editor::TextDocument& doc)
     {
         if (!m_gpu)
+        {
+            ARC_INFO("Text editor: Save As is unavailable without a window");
+            doc.ShowNote("Save As needs the editor window; nothing was written.");
             return;
+        }
         {
             const std::lock_guard lock(m_textSaveAs.mutex);
             if (m_textSaveAs.waiting)
-                return;   // one dialog at a time
+            {
+                ARC_INFO("Text editor: a Save As dialog is already open; this request was ignored");
+                doc.ShowNote("A Save As dialog is already open -- finish or cancel it first.");
+                return;
+            }
             m_textSaveAs.waiting = true;
             m_textSaveAs.document = doc.CanonicalPath();
             m_textSaveAs.picked.reset();
@@ -262,8 +273,13 @@ namespace Arcane::Editor
             key = m_textSaveAs.document;
         }
         if (auto* doc = dynamic_cast<Arcane::Editor::TextDocument*>(m_documents.FindByCanonicalPath(key)))
+        {
             if (!doc->SaveAs(*picked))
                 ARC_WARN("Text editor: Save As '{}' did not complete (see the document's banner)", picked->generic_string());
+        }
+        else
+            ARC_INFO("Text editor: Save As '{}' dropped: the document was closed or moved while the dialog was open",
+                     picked->generic_string());
     }
 
     void EditorApp::RouteLocator(const Arcane::DiagLocator& locator)
@@ -289,8 +305,14 @@ namespace Arcane::Editor
                 // spec s9: a file:line row opens (or focuses) the document AT the line.
                 else if (auto* doc = m_documents.OpenAt(std::filesystem::path(locator.file),   // arms the tab focus
                              Arcane::Text::Point{ locator.line > 0 ? static_cast<std::uint32_t>(locator.line - 1) : 0u, 0u }))
+                {
                     if (auto* shader = dynamic_cast<Arcane::Editor::ShaderEditorDocument*>(doc))
                         shader->RequestJumpToLine(locator.line);
+                }
+                else
+                    // The fallback claims without sniffing: a file that sniffs binary opens nothing
+                    // here, so it takes the route it had before the text editor (the shell).
+                    shell(OsShell::OpenAsText(std::filesystem::path(locator.file)), locator.file);
                 break;
             case RouteAction::RevealAsset:
                 Arcane::Editor::RevealAssetInBrowser(m_assetBrowserUi, m_assetModel, locator.asset);

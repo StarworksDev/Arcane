@@ -29,7 +29,8 @@ namespace Arcane::Editor
             {
                 const auto path = Resolve(f, l.asset);
                 if (!path) return RouteAction::None;
-                return Call(f.hasDocumentFactory, *path) ? RouteAction::OpenDocument : RouteAction::RevealAsset;
+                return Call(f.hasDedicatedEditor ? f.hasDedicatedEditor : f.hasDocumentFactory, *path) ? RouteAction::OpenDocument
+                                                                                                         : RouteAction::RevealAsset;
             }
             case Kind::GraphNode:
                 return Resolve(f, l.ownerAsset) ? RouteAction::OpenGraphNode : RouteAction::None;

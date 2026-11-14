@@ -20,6 +20,8 @@ namespace Arcane::Editor
         std::function<bool(std::uint64_t)>                               entityAlive;
         std::function<std::optional<std::filesystem::path>(const Guid&)> resolveAsset;
         std::function<bool(const std::filesystem::path&)>                hasDocumentFactory;
+        // Asset rows: a DEDICATED editor takes the file (the text fallback does not count). Null = use hasDocumentFactory.
+        std::function<bool(const std::filesystem::path&)>                hasDedicatedEditor;
         std::function<bool(const std::filesystem::path&)>                isDirectory;
         std::function<bool(const std::filesystem::path&)>                exists;
     };

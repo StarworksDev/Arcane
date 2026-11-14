@@ -76,6 +76,9 @@ namespace Arcane::Editor
         // Open as Text locks exactly these (spec s5.4); FileOpener's
         // hasDedicatedEditor fact is this (spec s5.6). Case-insensitive like HasFactory.
         [[nodiscard]] bool HasDedicatedFactory(const std::filesystem::path& path) const;
+        // Bring an ALREADY-OPEN document's tab forward (what OpenPath does for a hit, without
+        // resolving a path): arms the focus request and re-selects its page.
+        void FocusDocument(EditorDocument& doc) { doc.NoteReopened(); m_focusRequest = &doc; }
         void SetPathCanonicalizer(PathCanonicalizer fn) { m_canonicalizer = std::move(fn); }
         // The fallback for a path no extension factory claims (spec s5.3).
         // `claims` is HasFactory's cheap answer (no file read); the factory

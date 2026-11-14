@@ -60,3 +60,15 @@ TEST_CASE("LocatorPath names the file behind File, Asset and GraphNode rows", "[
     CHECK_FALSE(LocatorPath(DiagLocator::Entity(7), f).has_value());
     CHECK_FALSE(LocatorPath(DiagLocator::Asset(kGone), f).has_value());
 }
+
+TEST_CASE("ClassifyLocator: an asset row opens a document only for a DEDICATED editor, the text fallback does not count (TE2-20 fix 1)", "[editor][diagnostics]")
+{
+    RouteFacts f = Facts();
+    // The text fallback claims every non-C++, non-binary-extension path.
+    f.hasDocumentFactory = [](const std::filesystem::path& p) { return p.extension() != ".png"; };
+    f.hasDedicatedEditor = [](const std::filesystem::path& p) { return p.extension() == ".arcmat"; };
+    CHECK(ClassifyLocator(DiagLocator::Asset(kMat), f) == RouteAction::OpenDocument);
+    CHECK(ClassifyLocator(DiagLocator::File("D:/p/Content/main.arcscene"), f) == RouteAction::OpenDocument);   // a File row may open as text
+    f.resolveAsset = [](const Arcane::Guid&) -> std::optional<std::filesystem::path> { return std::filesystem::path("D:/p/Content/main.arcscene"); };
+    CHECK(ClassifyLocator(DiagLocator::Asset(kMat), f) == RouteAction::RevealAsset);   // not the serialized asset as raw text
+}

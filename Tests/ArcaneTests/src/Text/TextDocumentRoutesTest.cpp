@@ -57,6 +57,13 @@ TEST_CASE("text routes: path[:line[:col]] parses, a drive letter is never a line
     CHECK(SplitPathAndPoint("C:").path == std::filesystem::path("C:"));
     CHECK(SplitPathAndPoint("a.md:0").point.row == 0u);       // line 0 clamps to the first row
     CHECK(SplitPathAndPoint("a.md:x").path == std::filesystem::path("a.md:x"));
+    // R3-14: an over-long number never throws; it saturates and the row clamps later.
+    const PathAndPoint huge = SplitPathAndPoint("a.md:99999999999999999999");
+    CHECK(huge.path == std::filesystem::path("a.md"));
+    CHECK(huge.point.row == 0xFFFFFFFEu);
+    const PathAndPoint hugeCol = SplitPathAndPoint("notes.md:99999999999:99999999999");
+    CHECK(hugeCol.path == std::filesystem::path("notes.md"));
+    CHECK(hugeCol.point.col == 0xFFFFFFFEu);
 }
 
 TEST_CASE("text routes: a file:line:col column counts characters and is converted to bytes on the target row", "[text-doc]")

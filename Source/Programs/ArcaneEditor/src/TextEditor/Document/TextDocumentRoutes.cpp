@@ -8,6 +8,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <cstdint>
+#include <limits>
+#include <system_error>
 #include <string>
 
 namespace Arcane::Editor
@@ -43,17 +47,12 @@ namespace Arcane::Editor
         };
 
         for (const std::string_view ext : ExplicitTextExtensions())
-            if (!host.HasFactory(std::filesystem::path("x" + std::string(ext))))
+            if (!host.HasDedicatedFactory(std::filesystem::path("x" + std::string(ext))))
                 host.RegisterTextFactory(std::string(ext), open);   // a text route, not a dedicated editor (HasDedicatedFactory, TE2-19)
 
         host.SetFallbackFactory(
             [open](const std::filesystem::path& p) -> std::unique_ptr<EditorDocument>
             {
-                if (IsKnownBinaryExtension(p))
-                {
-                    ARC_WARN("Text editor: '{}' is a binary format with no editor in Arcane", Utf8Name(p));
-                    return nullptr;
-                }
                 const std::optional<std::string> head = ReadRangeShared(p, 0, kSniffBytes);
                 if (!head)
                 {
@@ -88,7 +87,14 @@ namespace Arcane::Editor
             const std::string_view digits(s.data() + colon + 1, s.size() - colon - 1);
             if (!std::all_of(digits.begin(), digits.end(), [](unsigned char c) { return std::isdigit(c) != 0; }))
                 return false;
-            out = static_cast<std::uint32_t>(std::stoul(std::string(digits)));
+            // R3-14: no exceptions on user input. An over-long number saturates (the row clamps later).
+            std::uint32_t value = 0;
+            const std::from_chars_result parsed = std::from_chars(digits.data(), digits.data() + digits.size(), value);
+            if (parsed.ec == std::errc::result_out_of_range)
+                value = std::numeric_limits<std::uint32_t>::max();
+            else if (parsed.ec != std::errc{})
+                return false;
+            out = value;
             s.resize(colon);
             return true;
         };

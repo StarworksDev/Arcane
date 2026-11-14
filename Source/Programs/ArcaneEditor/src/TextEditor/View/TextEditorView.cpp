@@ -200,9 +200,14 @@ namespace Arcane::Editor
             ImGui::KeepAliveID(m_id);
             gctx.ActiveIdUsingNavDirMask = ~static_cast<ImU32>(0);
             ImGui::SetKeyOwner(ImGuiKey_Tab, m_id);   // ImGui's tabbing must not steal Tab
+            // While an ActiveId is held ImGui::ItemHoverable refuses every other item (imgui.cpp
+            // ItemHoverable), so a button above this view (the banner) or the view's own scrollbar
+            // would lose its press. InputText's answer (imgui_widgets.cpp): allow the overlap
+            // except while a drag is in progress.
+            gctx.ActiveIdAllowOverlap = !io.MouseDown[0];
         }
 
-        // A button going down outside this view's own rect takes the keyboard away. ImGui
+        // A button going down while another window (or nothing) is under the mouse takes the keyboard away. ImGui
         // does not refocus another window while an ActiveId is held (a click on EMPTY space
         // there sets none), so without this the view would keep the keyboard, and with it
         // OwnsSharedVerbs: Ctrl+Z would still undo here after a click into the viewport.
@@ -210,7 +215,7 @@ namespace Arcane::Editor
         // the release below drops the hook's command mode and gives the IME back.
         if (gctx.ActiveId == m_id && !m_mouse.Active())
             for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
-                if (ImGui::IsMouseClicked(button) && !window->Rect().Contains(io.MousePos))
+                if (ImGui::IsMouseClicked(button) && gctx.HoveredWindow != window)   // the view's scrollbar belongs to `window`
                 {
                     ImGui::ClearActiveID();
                     break;
