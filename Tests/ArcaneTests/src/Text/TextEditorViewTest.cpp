@@ -383,3 +383,43 @@ TEST_CASE("text view: the effective font size stays inside editor.text.fontSize'
     CHECK(EffectiveTextFontSize(6.0f, 0.5f) == 6.0f);      // and never below the minimum
     CHECK(EffectiveTextFontSize(16.0f, 1.0f) == 16.0f);
 }
+
+TEST_CASE("text view: a mouse-down outside the view releases the keyboard, command mode and the IME (TE2-18 carry)", "[text-view]")
+{
+    // Review carry: a click on EMPTY space in another window sets no ActiveId, and ImGui
+    // does not refocus while one is held, so the view kept the keyboard (and
+    // OwnsSharedVerbs). The view itself lets go when a button goes down outside its rect.
+    struct RestoreHook
+    {
+        ~RestoreHook()
+        {
+            TextInputHook::Get().SetCommandMode(false);
+            TextInputHook::Get().SetImeAllowed(true);
+        }
+    } restore;
+    ImGuiHarness h;
+    TextModel model(Rope::FromUtf8("abc"));
+    TextEditorView view(model);
+    view.Focus();
+    TextInputHook& hook = TextInputHook::Get();
+    const auto draw = [&] { h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); }); };
+    draw();
+    REQUIRE(view.KeyboardActive());
+    hook.SetCommandMode(true);
+    hook.SetImeAllowed(false);
+    draw();
+    REQUIRE(view.KeyboardActive());
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.AddMousePosEvent(900.0f, 700.0f);   // the harness window is 600x400: this is empty space
+    draw();
+    CHECK(view.KeyboardActive());          // hovering alone changes nothing
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    draw();
+    CHECK_FALSE(view.KeyboardActive());
+    CHECK_FALSE(hook.CommandMode());
+    CHECK(hook.ImeAllowed());
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    draw();
+    CHECK(model.selections.Primary().head == 0u);   // the press did not move the caret
+}

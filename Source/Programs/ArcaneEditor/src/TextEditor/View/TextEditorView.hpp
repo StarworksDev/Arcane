@@ -90,7 +90,7 @@ namespace Arcane::Editor
             ImVec2 clipMin{}, clipMax{};
             float  gutterW = 0.0f;
             float  lineH = 0.0f;
-            RowRange rows;
+            DisplayRowRange rows;
             const GlyphAdvances* glyphs = nullptr;
             std::uint32_t tab = 1;
         };

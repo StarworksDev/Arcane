@@ -33,6 +33,8 @@
 #include "Project/IdeLaunch.hpp"   // Build -> Open Visual Studio / open source in VS
 #include "Project/MeshImportWave.hpp"   // F2c Task 13: embedded-texture extraction at discovery
 #include "Project/OsShell.hpp"   // ShellOpen (OpenSourceAtLine's fallback without Visual Studio)
+#include "TextEditor/Document/TextDocument.hpp"
+#include "TextEditor/Document/TextSniff.hpp"
 #include "Project/SourceIncludes.hpp"   // Asset Graph: #include edges for source:// files
 
 #include <Arcane/AssetPipeline/ArtifactStore.hpp>   // SweepArtifactOrphans (F2b Task 12)
@@ -222,6 +224,48 @@ namespace Arcane::Editor
         return f;
     }
 
+    void EditorApp::BeginTextSaveAs(Arcane::Editor::TextDocument& doc)
+    {
+        if (!m_gpu)
+            return;
+        {
+            const std::lock_guard lock(m_textSaveAs.mutex);
+            if (m_textSaveAs.waiting)
+                return;   // one dialog at a time
+            m_textSaveAs.waiting = true;
+            m_textSaveAs.document = doc.CanonicalPath();
+            m_textSaveAs.picked.reset();
+        }
+        const std::u8string start = doc.CanonicalPath().u8string();
+        const std::string startUtf8(reinterpret_cast<const char*>(start.data()), start.size());
+        m_gpu->Win().ShowSaveFileDialog(&EditorApp::OnTextSaveAsPicked, this, nullptr, nullptr, startUtf8.c_str());
+    }
+
+    void EditorApp::OnTextSaveAsPicked(const char* path, void* user)   // the SDL dialog thread
+    {
+        auto* self = static_cast<EditorApp*>(user);
+        const std::lock_guard lock(self->m_textSaveAs.mutex);
+        self->m_textSaveAs.waiting = false;
+        if (path)
+            self->m_textSaveAs.picked = std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(path)));
+    }
+
+    void EditorApp::PumpTextSaveAs()
+    {
+        std::optional<std::filesystem::path> picked;
+        std::filesystem::path key;
+        {
+            const std::lock_guard lock(m_textSaveAs.mutex);
+            if (!m_textSaveAs.picked)
+                return;
+            picked = std::exchange(m_textSaveAs.picked, std::nullopt);
+            key = m_textSaveAs.document;
+        }
+        if (auto* doc = dynamic_cast<Arcane::Editor::TextDocument*>(m_documents.FindByCanonicalPath(key)))
+            if (!doc->SaveAs(*picked))
+                ARC_WARN("Text editor: Save As '{}' did not complete (see the document's banner)", picked->generic_string());
+    }
+
     void EditorApp::RouteLocator(const Arcane::DiagLocator& locator)
     {
         namespace OsShell = Arcane::Editor::OsShell;
@@ -242,7 +286,9 @@ namespace Arcane::Editor
             case RouteAction::OpenDocument:
                 if (locator.kind == Arcane::DiagLocator::Kind::Asset)
                     OpenAssetDocument(locator.asset);
-                else if (auto* doc = m_documents.OpenPath(std::filesystem::path(locator.file)))   // arms the tab focus
+                // spec s9: a file:line row opens (or focuses) the document AT the line.
+                else if (auto* doc = m_documents.OpenAt(std::filesystem::path(locator.file),   // arms the tab focus
+                             Arcane::Text::Point{ locator.line > 0 ? static_cast<std::uint32_t>(locator.line - 1) : 0u, 0u }))
                     if (auto* shader = dynamic_cast<Arcane::Editor::ShaderEditorDocument*>(doc))
                         shader->RequestJumpToLine(locator.line);
                 break;
@@ -259,7 +305,12 @@ namespace Arcane::Editor
                 shell(OsShell::ShowInExplorer(std::filesystem::path(locator.file)), locator.file);
                 break;
             case RouteAction::OpenAsText:
-                shell(OsShell::OpenAsText(std::filesystem::path(locator.file)), locator.file);
+                // C++ stays in the IDE (spec s1, s9), at the row's line: today's
+                // OpenSourceAtLine, kept until TE7-11 re-routes Problems through FileOpener.
+                if (Arcane::Editor::IsCppSourcePath(std::filesystem::path(locator.file)))
+                    OpenSourceAtLine(std::filesystem::path(locator.file), locator.line);
+                else
+                    shell(OsShell::OpenAsText(std::filesystem::path(locator.file)), locator.file);
                 break;
             case RouteAction::None:
                 break;

@@ -3136,6 +3136,7 @@ namespace Arcane::Editor
         // New documents tab into the Viewport's node (captured last frame).
         // The document unsaved-changes confirm joins the one-modal gate (ModalGate.hpp):
         // it draws only when no error / parked scene intent outranks it.
+        PumpTextSaveAs();   // a Save As picked on the dialog thread lands here, on the main thread
         m_documents.DrawAll(m_viewportDockId,
             Arcane::Editor::ModalAllowed(m_modalErrors.Front() != nullptr,
                                          m_scene.Pending() != Arcane::Editor::SceneIntent::None,

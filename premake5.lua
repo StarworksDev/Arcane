@@ -1651,6 +1651,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextMouse.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSniff.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocument.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocumentRoutes.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/TextActions.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextClipboard.cpp",
         -- Inspector polish: InspectorMeta (display-name derivation, attribute

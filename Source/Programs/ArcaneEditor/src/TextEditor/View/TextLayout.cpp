@@ -223,12 +223,12 @@ namespace Arcane::Editor
         return std::nullopt;
     }
 
-    RowRange VisibleDisplayRows(float scrollY, float viewHeight, float lineHeight, std::uint32_t count)
+    DisplayRowRange VisibleDisplayRows(float scrollY, float viewHeight, float lineHeight, std::uint32_t count)
     {
         if (lineHeight <= 0.0f || count == 0)
             return {};
         const auto clampRow = [&](double v) { return static_cast<std::uint32_t>(std::clamp(v, 0.0, static_cast<double>(count))); };
-        RowRange r;
+        DisplayRowRange r;
         r.first = clampRow(std::floor(scrollY / lineHeight));
         r.last = clampRow(std::ceil((scrollY + viewHeight) / lineHeight) + 1.0);
         return r;

@@ -32,6 +32,9 @@
 #include "Widgets/EditorFonts.hpp"
 #include "Project/ModuleBuild.hpp"
 #include "TextEditor/TextSettings.hpp"
+#include "TextEditor/Document/TextDocumentRoutes.hpp"
+#include "TextEditor/View/TextClipboard.hpp"
+#include <Arcane/Project/AssetRegistry.hpp>
 #include "Widgets/EditorTheme.hpp"
 #include "Input/EditorActions.hpp"
 #include "TextEditor/View/TextInputHook.hpp"
@@ -955,6 +958,41 @@ namespace Arcane::Editor
             },
             [](const std::filesystem::path& path) -> Arcane::Guid
             { return Arcane::Editor::InputActionsDocument::PeekGuid(path); });
+        // Text editor (spec s5.3, s9): every text file without a dedicated
+        // editor -- the explicit text extensions, then the sniffing fallback
+        // (a C/C++ source is not claimed until TE7-9); Guid -> path for
+        // OpenAt(guid). Registered LAST so the dedicated editors keep their
+        // extensions.
+        {
+            // TE3-30 inserts `m_textSyntax = std::make_unique<Arcane::Editor::TextSyntaxService>();` as
+            // this block's FIRST line (the member is declared immediately before m_documents) and
+            // `text.document.syntax = m_textSyntax.get();` beside the other services.
+            Arcane::Editor::TextRouteServices text;
+            text.document.peekGuid = [](const std::filesystem::path& p)
+            { return Arcane::AssetRegistry::PeekId(p).value_or(Arcane::Guid::Nil()); };
+            text.document.requestSaveAsPath = [this](Arcane::Editor::TextDocument& d) { BeginTextSaveAs(d); };
+            text.document.identityChanged = [this](Arcane::Editor::TextDocument& d) { m_documents.RefreshCanonicalKey(d); };
+            // Finding 2.16 (spec s5.3: one tab per file): a Save As onto a file another
+            // tab holds is refused by the document; this answers the question and
+            // focuses the tab that holds it.
+            text.document.saveAsTargetOpenElsewhere = [this](Arcane::Editor::TextDocument& self, const std::filesystem::path& target)
+            {
+                Arcane::Editor::EditorDocument* other = m_documents.FindByCanonicalPath(target);
+                if (!other || other == &self)
+                    return false;
+                (void)m_documents.OpenPath(target);   // focuses the open tab (identity first, nothing constructed)
+                return true;
+            };
+            text.document.clipboard = Arcane::Editor::ImGuiTextClipboard();
+            // afterSave is NOT assigned here (D-R7): TE6-12's ComposeTextAfterSave is the
+            // only place that assigns it (TE3-30's grammar-reload step + the asset reload).
+            text.resolveGuid = [this](const Arcane::Guid& g) -> std::optional<std::filesystem::path>
+            {
+                const Arcane::Project* project = m_runtime ? m_runtime->CurrentProject() : nullptr;
+                return project ? project->ResolveAsset(Arcane::AssetId::FromGuid(g)) : std::nullopt;
+            };
+            Arcane::Editor::RegisterTextDocumentRoutes(m_documents, std::move(text));
+        }
         // Every opened document is an Inspector source until it closes
         // (inspector-ownership spec s3.1: "a source that closes releases").
         m_documents.SetObserver({

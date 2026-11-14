@@ -113,9 +113,9 @@ namespace Arcane::Editor
     [[nodiscard]] float GutterWidth(std::uint32_t lineCount, float digitAdvance, TextLineNumbers mode);
     // The number the gutter shows for `row` (0-based) with the cursor on `cursorRow`; nullopt = none.
     [[nodiscard]] std::optional<std::uint32_t> GutterNumber(std::uint32_t row, std::uint32_t cursorRow, TextLineNumbers mode);
-    struct RowRange
+    struct DisplayRowRange
     {
         std::uint32_t first = 0, last = 0;   // display rows [first, last)
     };
-    [[nodiscard]] RowRange VisibleDisplayRows(float scrollY, float viewHeight, float lineHeight, std::uint32_t displayRowCount);
+    [[nodiscard]] DisplayRowRange VisibleDisplayRows(float scrollY, float viewHeight, float lineHeight, std::uint32_t displayRowCount);
 }

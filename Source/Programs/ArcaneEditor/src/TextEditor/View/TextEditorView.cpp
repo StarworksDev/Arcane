@@ -202,6 +202,20 @@ namespace Arcane::Editor
             ImGui::SetKeyOwner(ImGuiKey_Tab, m_id);   // ImGui's tabbing must not steal Tab
         }
 
+        // A button going down outside this view's own rect takes the keyboard away. ImGui
+        // does not refocus another window while an ActiveId is held (a click on EMPTY space
+        // there sets none), so without this the view would keep the keyboard, and with it
+        // OwnsSharedVerbs: Ctrl+Z would still undo here after a click into the viewport.
+        // Clearing it also lets ImGui's end-of-frame click-to-focus run this very frame, and
+        // the release below drops the hook's command mode and gives the IME back.
+        if (gctx.ActiveId == m_id && !m_mouse.Active())
+            for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+                if (ImGui::IsMouseClicked(button) && !window->Rect().Contains(io.MousePos))
+                {
+                    ImGui::ClearActiveID();
+                    break;
+                }
+
         HandleMouse(g, hovered, readOnly);
         const bool active = gctx.ActiveId == m_id;
         if (active)

@@ -104,6 +104,7 @@
 #include <spdlog/sinks/callback_sink.h>
 
 namespace Arcane { struct InputSnapshot; }   // by-reference phase parameters only
+namespace Arcane::Editor { class TextDocument; }   // BeginTextSaveAs (TE2-20)
 // F2c Task 15: MintImportMaterials' survey parameter -- opaque here, the full
 // definition lives in Arcane/AssetPipeline/GltfSurvey.hpp, included only where the
 // struct is actually read (EditorAppProject.cpp).
@@ -2150,6 +2151,20 @@ namespace Arcane::Editor
         // The crash viewer's [file:line] link (node-page phase s8.1): OpenInIde,
         // and on NoDevenv / NoSolution / DetectionFailed, OsShell::ShellOpen(file).
         void OpenSourceAtLine(const std::filesystem::path& file, int line);
+        // Text editor Save As (TE2-20): the SDL dialog answers on its own thread;
+        // PumpTextSaveAs applies the pick on the main thread, finding the
+        // document again by canonical path (it may have closed meanwhile).
+        struct PendingTextSaveAs
+        {
+            std::mutex mutex;
+            bool waiting = false;
+            std::filesystem::path document;
+            std::optional<std::filesystem::path> picked;
+        };
+        PendingTextSaveAs m_textSaveAs;
+        void BeginTextSaveAs(Arcane::Editor::TextDocument& doc);
+        static void OnTextSaveAsPicked(const char* path, void* user);
+        void PumpTextSaveAs();
         [[nodiscard]] Arcane::Editor::IdeMenuState IdeMenuStateNow() const;
         void RefreshDevenv();
         IdeLaunch::DevenvCache m_devenv;

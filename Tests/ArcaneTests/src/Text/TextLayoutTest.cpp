@@ -200,7 +200,7 @@ TEST_CASE("text layout: gutter width, gutter numbers and the visible row window"
     CHECK(GutterNumber(9, 9, TextLineNumbers::Hybrid) == 10u);
     CHECK(GutterNumber(12, 9, TextLineNumbers::Hybrid) == 3u);
     CHECK_FALSE(GutterNumber(4, 9, TextLineNumbers::Off).has_value());
-    const RowRange r = VisibleDisplayRows(45.0f, 100.0f, 20.0f, 1000);
+    const DisplayRowRange r = VisibleDisplayRows(45.0f, 100.0f, 20.0f, 1000);
     CHECK(r.first == 2u);
     CHECK(r.last == 9u);                         // rows 2..7 visible, one row of margin
     CHECK(VisibleDisplayRows(0.0f, 100.0f, 20.0f, 3).last == 3u);
