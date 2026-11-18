@@ -4,7 +4,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <initializer_list>
+#include <limits>
+#include <optional>
 
 namespace Arcane::Text
 {
@@ -33,19 +36,18 @@ namespace Arcane::Text
             return {};
         }
 
-        // Messages carry the path too, so GrammarError::message alone still
-        // names where the problem is ("foldMarkers: missing \"end\"").
+        // The path travels in GrammarError::rulePath only; Text() prefixes it
+        // once ("foldMarkers: missing \"end\"").
         std::expected<std::string, GrammarError> String(const Json& obj, std::string_view key, const std::string& path, bool required)
         {
-            const std::string where = path.empty() ? std::string() : path + ": ";
             const auto it = obj.find(std::string(key));
             if (it == obj.end())
             {
-                if (required) return Fail(path, where + "missing \"" + std::string(key) + "\"");
+                if (required) return Fail(path, "missing \"" + std::string(key) + "\"");
                 return std::string();
             }
             if (!it->is_string() || it->get<std::string>().empty())
-                return Fail(path, where + "\"" + std::string(key) + "\" must be a non-empty string");
+                return Fail(path, "\"" + std::string(key) + "\" must be a non-empty string");
             return it->get<std::string>();
         }
 
@@ -57,6 +59,21 @@ namespace Arcane::Text
             return s;
         }
 
+        // A JSON integer as int64, or nullopt (not an integer, or above
+        // INT64_MAX). Callers range-check before narrowing, so 4294967297
+        // never reads as 1.
+        std::optional<std::int64_t> Int64(const Json& j)
+        {
+            if (j.is_number_unsigned())
+            {
+                const std::uint64_t u = j.get<std::uint64_t>();
+                if (u > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) return std::nullopt;
+                return static_cast<std::int64_t>(u);
+            }
+            if (j.is_number_integer()) return j.get<std::int64_t>();
+            return std::nullopt;
+        }
+
         std::expected<std::vector<std::pair<std::string, std::string>>, GrammarError>
         Pairs(const Json& obj, std::string_view key, bool singleChars)
         {
@@ -65,16 +82,16 @@ namespace Arcane::Text
             if (it == obj.end()) return out;
             const std::string what = "\"" + std::string(key) + "\" must be an array of [open, close] " +
                                      (singleChars ? "single ASCII characters" : "non-empty strings");
-            if (!it->is_array()) return Fail("", what);
+            if (!it->is_array()) return Fail(std::string(key), what);
             for (const Json& p : *it)
             {
-                if (!p.is_array() || p.size() != 2 || !p[0].is_string() || !p[1].is_string()) return Fail("", what);
+                if (!p.is_array() || p.size() != 2 || !p[0].is_string() || !p[1].is_string()) return Fail(std::string(key), what);
                 std::string a = p[0].get<std::string>(), b = p[1].get<std::string>();
                 const auto ok = [singleChars](const std::string& s) {
                     return singleChars ? (s.size() == 1 && static_cast<unsigned char>(s[0]) > 0x20 && static_cast<unsigned char>(s[0]) < 0x7f)
                                        : !s.empty();
                 };
-                if (!ok(a) || !ok(b)) return Fail("", what);
+                if (!ok(a) || !ok(b)) return Fail(std::string(key), what);
                 out.emplace_back(std::move(a), std::move(b));
             }
             return out;
@@ -186,7 +203,7 @@ namespace Arcane::Text
             return std::unexpected(k.error());
         if (const auto f = doc.find("format"); f == doc.end() || !f->is_string() || f->get<std::string>() != "arcsyntax")
             return Fail("", "\"format\" must be \"arcsyntax\"");
-        if (const auto v = doc.find("version"); v == doc.end() || !v->is_number_integer() || v->get<int>() != kArcSyntaxVersion)
+        if (const auto v = doc.find("version"); v == doc.end() || Int64(*v) != std::optional<std::int64_t>(kArcSyntaxVersion))
             return Fail("", "unsupported \"version\" (this editor reads " + std::to_string(kArcSyntaxVersion) + ")");
 
         GrammarDesc g;
@@ -256,9 +273,11 @@ namespace Arcane::Text
                 auto m = String(e, "match", sp, true); if (!m) return std::unexpected(m.error());
                 auto kind = String(e, "kind", sp, true); if (!kind) return std::unexpected(kind.error());
                 const auto n = e.find("name");
-                if (n == e.end() || !n->is_number_integer() || n->get<long long>() < 0)
-                    return Fail(sp, "symbols \"name\" must be a capture group number >= 0");
-                g.symbols.push_back({ std::move(*m), static_cast<std::uint32_t>(n->get<long long>()), std::move(*kind) });
+                const std::optional<std::int64_t> group = n == e.end() ? std::nullopt : Int64(*n);
+                if (!group || *group < 0 || *group > static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max()))
+                    return Fail(sp, "symbols \"name\" must be a capture group number from 0 to " +
+                                    std::to_string(std::numeric_limits<std::uint32_t>::max()));
+                g.symbols.push_back({ std::move(*m), static_cast<std::uint32_t>(*group), std::move(*kind) });
             }
         }
         if (const auto fm = doc.find("foldMarkers"); fm != doc.end())

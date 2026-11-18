@@ -111,7 +111,8 @@ TEST_CASE("ParseGrammar: every malformed shape is refused with its rule path", "
     e = ExpectError(Wrap("[]", R"("brackets":[["{{","}}"]],)"));
     CHECK(e.message.find("brackets") != std::string::npos);
     e = ExpectError(Wrap("[]", R"("foldMarkers":{"begin":"a"},)"));
-    CHECK(e.message.find("foldMarkers") != std::string::npos);
+    CHECK(e.rulePath == "foldMarkers");
+    CHECK(e.Text() == "foldMarkers: missing \"end\"");
     e = ExpectError(Wrap("[]", R"("symbols":[{"match":"a","name":-1,"kind":"k"}],)"));
     CHECK(e.message.find("symbols") != std::string::npos);
 }
@@ -122,4 +123,66 @@ TEST_CASE("ParseGrammar: nesting deeper than the sanity bound is refused", "[tex
     for (int i = 0; i < 40; ++i) rules = R"({"begin":"a","end":"b","patterns":[)" + rules + "]}";
     const GrammarError e = ExpectError(Wrap("[" + rules + "]"));
     CHECK(e.message.find("nested") != std::string::npos);
+}
+
+namespace
+{
+    std::size_t Occurrences(const std::string& text, std::string_view needle)
+    {
+        std::size_t n = 0;
+        for (auto at = text.find(needle); at != std::string::npos; at = text.find(needle, at + needle.size())) ++n;
+        return n;
+    }
+}
+
+TEST_CASE("ParseGrammar: an error's Text names its rule path exactly once", "[text-grammar]")
+{
+    GrammarError e = ExpectError(Wrap(R"([{"begin":"a"}])"));
+    CHECK(e.rulePath == "patterns[0]");
+    CHECK(e.Text() == "patterns[0]: missing \"end\"");
+    e = ExpectError(Wrap(R"([{"begin":"a","end":"b","patterns":[{"match":""}]}])"));
+    CHECK(e.rulePath == "patterns[0].patterns[0]");
+    CHECK(Occurrences(e.Text(), "patterns[0].patterns[0]") == 1u);
+    e = ExpectError(Wrap("[]", R"("indent":{"increase":""},)"));
+    CHECK(e.Text() == "indent: \"increase\" must be a non-empty string");
+}
+
+TEST_CASE("ParseGrammar: brackets and autoClose failures name their key as the rule path", "[text-grammar]")
+{
+    GrammarError e = ExpectError(Wrap("[]", R"("brackets":[["{{","}}"]],)"));
+    CHECK(e.rulePath == "brackets");
+    e = ExpectError(Wrap("[]", R"("brackets":"{}",)"));
+    CHECK(e.rulePath == "brackets");
+    e = ExpectError(Wrap("[]", R"("autoClose":[["\"",""]],)"));
+    CHECK(e.rulePath == "autoClose");
+    e = ExpectError(Wrap("[]", R"("autoClose":[["a"]],)"));
+    CHECK(e.rulePath == "autoClose");
+}
+
+TEST_CASE("ParseGrammar: integers too large for their field are refused, never truncated", "[text-grammar]")
+{
+    // 4294967297 = 2^32 + 1: a 32-bit narrowing reads it as 1.
+    GrammarError e = ExpectError(R"({"format":"arcsyntax","version":4294967297,"name":"T","scope":"s","patterns":[]})");
+    CHECK(e.message.find("version") != std::string::npos);
+    e = ExpectError(R"({"format":"arcsyntax","version":18446744073709551615,"name":"T","scope":"s","patterns":[]})");
+    CHECK(e.message.find("version") != std::string::npos);
+    e = ExpectError(Wrap("[]", R"j("symbols":[{"match":"(a)","name":4294967297,"kind":"k"}],)j"));
+    CHECK(e.rulePath == "symbols[0]");
+    CHECK(e.message.find("name") != std::string::npos);
+    e = ExpectError(Wrap("[]", R"j("symbols":[{"match":"(a)","name":18446744073709551615,"kind":"k"}],)j"));
+    CHECK(e.rulePath == "symbols[0]");
+    const auto ok = ParseGrammar(Wrap("[]", R"j("symbols":[{"match":"(a)","name":1,"kind":"k"}],)j"));
+    REQUIRE(ok.has_value());
+    CHECK(ok->symbols[0].nameGroup == 1u);
+}
+
+TEST_CASE("ParseGrammar: a wrong-typed top-level value is refused", "[text-grammar]")
+{
+    CHECK(ExpectError(Wrap("[]", R"("files":"x",)")).message.find("files") != std::string::npos);
+    CHECK(ExpectError(Wrap("{}")).message.find("patterns") != std::string::npos);
+    CHECK(ExpectError(Wrap("[]", R"("lineLocal":"yes",)")).message.find("lineLocal") != std::string::npos);
+    CHECK(ExpectError(Wrap("[]", R"("comment":[],)")).message.find("comment") != std::string::npos);
+    CHECK(ExpectError(Wrap("[]", R"("symbols":{},)")).rulePath == "symbols");
+    CHECK(ExpectError(R"({"format":"arcsyntax","version":"1","name":"T","scope":"s","patterns":[]})").message.find("version") != std::string::npos);
+    CHECK(ExpectError(R"({"format":"arcsyntax","version":1,"name":7,"scope":"s","patterns":[]})").message.find("name") != std::string::npos);
 }
