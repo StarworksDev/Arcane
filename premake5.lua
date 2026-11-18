@@ -1652,6 +1652,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextEditorView.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextMouse.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSniff.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/VcsProbe.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocument.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocumentRoutes.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/TextActions.cpp",
