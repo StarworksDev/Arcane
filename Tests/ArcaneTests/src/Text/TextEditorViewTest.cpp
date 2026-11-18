@@ -476,3 +476,29 @@ TEST_CASE("text view: a drag that starts inside the view and leaves its rect kee
     io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
     draw();
 }
+
+TEST_CASE("text view: a reveal asked before the view has a size waits for the first sized Draw (TE2-21 fix 1, M2)", "[text-view]")
+{
+    // A view opened by a scripted --open-path is first drawn in a window with no
+    // laid-out text area. Revealing against that width would scroll the caret's
+    // column off the left edge (the first bless of editor-text-doc). The request
+    // must survive the unsized frame and land on the first sized one.
+    ImGuiHarness h;
+    std::string text;
+    for (int i = 0; i < 100; ++i)
+        text += std::string(120, 'a') + "\n";   // wider than the 600 px window: a real horizontal scroll range
+    TextModel model(Rope::FromUtf8(text));
+    TextEditorView view(model);
+    const Arcane::Text::ByteOffset row80 = model.buffer.Text().LineStart(80);
+    view.RevealOffset(row80, false);
+
+    h.Frame([&] { view.Draw("##tv", ImVec2(1.0f, 1.0f), false); });   // unsized: no text area yet
+    CHECK(view.Facts().firstVisibleRow == 0u);
+    for (int i = 0; i < 2; ++i)                                        // sized: the reveal applies (scroll lands next frame)
+        h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); });
+    const TextViewFacts& f = view.Facts();
+    CHECK(f.firstVisibleRow <= 80u);
+    CHECK(80u < f.firstVisibleRow + f.visibleRows);                   // row 80 on screen: the request was kept
+    CHECK(f.firstVisibleRow > 0u);
+    CHECK(f.textOrigin.x == f.clipMin.x + f.gutterWidth);             // column 0 stays at the left edge: no horizontal scroll
+}

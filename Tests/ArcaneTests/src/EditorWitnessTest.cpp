@@ -771,6 +771,12 @@ TEST_CASE("E13: --open-path opens a text document at a line and matches the edit
     INFO("host stdout: " << run.stdoutPath.string()); INFO("host stderr: " << run.stderrPath.string());
     REQUIRE_FALSE(GradeProcessFacts(run).has_value());
     REQUIRE(run.exitCode == 0);
+    // The steady caret is load-bearing for the capture, so prove the --set
+    // landed (E12's positive marker: the value the registry published).
+    REQUIRE(run.report.contains("cvarSets"));
+    REQUIRE(run.report["cvarSets"].size() == 1);
+    CHECK(run.report["cvarSets"][0].at("name") == "editor.text.caretBlink");
+    CHECK(run.report["cvarSets"][0].at("value") == "false");
     REQUIRE(run.report.contains("textDocuments"));
     const auto& docs = run.report["textDocuments"];
     REQUIRE(docs.size() == 1);

@@ -1464,6 +1464,7 @@ namespace Arcane::Editor
             else
             {
                 m_scriptedOpenFocusFrames = 3;   // see the member's comment
+                m_scriptedOpenAssetOpened = true;
                 // --select-in-document (inspector-ownership spec A s4): a
                 // scripted selection INSIDE the document just opened. The
                 // selection bumps the document's SelectionEpoch, which routes
@@ -1489,7 +1490,10 @@ namespace Arcane::Editor
                 ARC_ERROR("--open-path '{}': missing, binary, a C/C++ source (not opened as text) or above editor.text.openMaxMB",
                           m_config.openPath);
             else
+            {
                 m_scriptedOpenFocusFrames = 3;   // see the member's comment
+                m_scriptedOpenPathOpened = true;
+            }
         }
         // --select-asset (inspector filters s6): a scripted Asset Browser
         // selection. Validated through the PROJECT, the way OpenAssetDocument

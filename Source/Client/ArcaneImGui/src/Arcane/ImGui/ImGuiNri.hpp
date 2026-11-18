@@ -471,6 +471,9 @@ namespace Arcane
         nri::VertexInputDesc     m_vertexInput{};
 
         nri::Descriptor*     m_sampler = nullptr;
+        // The font atlas's sampler (ImGui-owned textures only): CLAMP_TO_BORDER,
+        // transparent black. See CreateSampler for why the atlas cannot use m_sampler.
+        nri::Descriptor*     m_atlasSampler = nullptr;
         std::uint32_t        m_layoutId = NriPipelineCache::kInvalidLayout;
         // The pool chain, oldest first. Only the LAST link can have room: a
         // new one is appended only once the previous is full.

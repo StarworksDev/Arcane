@@ -1539,6 +1539,10 @@ namespace Arcane::Editor
         // request (focus-not-reopen), so repeating it for a few frames is the
         // contract-preserving way to make the tab stick. 0 = nothing pending.
         int m_scriptedOpenFocusFrames = 0;
+        // Which scripted opens SUCCEEDED at boot: only those re-request focus,
+        // so a failed --open-asset / --open-path is never retried by the loop.
+        bool m_scriptedOpenAssetOpened = false;
+        bool m_scriptedOpenPathOpened = false;
         bool m_projectSettingsOpen = false;
         bool m_preferencesOpen = false;            // Edit > Preferences... (settings arc S3-13)
         bool m_restartRequested = false;

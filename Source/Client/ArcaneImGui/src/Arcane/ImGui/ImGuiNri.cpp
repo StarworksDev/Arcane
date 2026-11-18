@@ -222,8 +222,9 @@ namespace Arcane
     {
         const nri::CoreInterface& core = m_device->Core();
 
-        // LINEAR + clamp -- ImGui's own default, and what keeps the font atlas
-        // from bleeding at its edges.
+        // LINEAR + clamp -- ImGui's own default, for user textures (an image
+        // must not bleed or fade at its edges). The font atlas uses its own
+        // sampler, below.
         nri::SamplerDesc samplerDesc = {};
         samplerDesc.filters.min  = nri::Filter::LINEAR;
         samplerDesc.filters.mag  = nri::Filter::LINEAR;
@@ -234,6 +235,32 @@ namespace Arcane
         if (!ARC_NRI_CHECK(core.CreateSampler(m_device->Device(), samplerDesc, m_sampler)) || !m_sampler)
         {
             ARC_ERROR("[nri-graph] ImGuiNri: sampler creation failed");
+            return false;
+        }
+
+        // THE FONT ATLAS GETS ITS OWN SAMPLER: LINEAR + CLAMP_TO_BORDER with a
+        // transparent-black border. ImGui packs every rect with its padding on
+        // the right and bottom only, so a glyph that lands in the atlas's first
+        // column (or row) has no zero texel to its left (or above): under
+        // CLAMP_TO_EDGE a LINEAR tap half a texel outside it replicates the
+        // glyph's own edge texel instead of reading padding. The text editor's
+        // glyphs sit at fractional x (2x OversampleH), so that tap is live: a
+        // '|' packed at x=0 drew a visibly wider stroke than the same '|'
+        // packed anywhere else. ImGui 1.92's atlas is dynamic and its packing
+        // order follows the glyph-request history (transient boot text such as
+        // the Asset Status tiles' changing counts), so WHICH glyph lands at x=0
+        // varied run to run and the editor-text-doc golden flaked (TE2-21 fix
+        // round 1). A transparent-black border reads exactly what the padding
+        // holds (RGBA 0,0,0,0), so a glyph renders the same wherever it is
+        // packed. User textures (viewport, thumbnails) keep m_sampler: a border
+        // would fade their edges.
+        nri::SamplerDesc atlasDesc = samplerDesc;
+        atlasDesc.addressModes = { nri::AddressMode::CLAMP_TO_BORDER, nri::AddressMode::CLAMP_TO_BORDER,
+                                   nri::AddressMode::CLAMP_TO_BORDER };
+        atlasDesc.borderColor  = {};   // transparent black: what ImGui's atlas padding holds
+        if (!ARC_NRI_CHECK(core.CreateSampler(m_device->Device(), atlasDesc, m_atlasSampler)) || !m_atlasSampler)
+        {
+            ARC_ERROR("[nri-graph] ImGuiNri: font-atlas sampler creation failed");
             return false;
         }
         return true;
@@ -427,7 +454,7 @@ namespace Arcane
         // Written ONCE, here. Both ranges at the same time, and never again --
         // see CreatePool.
         const nri::Descriptor* boundView    = view;
-        const nri::Descriptor* boundSampler = m_sampler;
+        const nri::Descriptor* boundSampler = owner ? m_atlasSampler : m_sampler;   // owner = ImGui's atlas (CreateSampler)
         nri::UpdateDescriptorRangeDesc updates[2] = {};
         updates[0].descriptorSet = set;
         updates[0].rangeIndex    = 0;
@@ -1094,11 +1121,16 @@ namespace Arcane
             graveyard.Bury(fence, [core, d = m_sampler] { core->DestroyDescriptor(d); });
             m_sampler = nullptr;
         }
+        if (m_atlasSampler)
+        {
+            graveyard.Bury(fence, [core, d = m_atlasSampler] { core->DestroyDescriptor(d); });
+            m_atlasSampler = nullptr;
+        }
     }
 
     ImGuiNri::~ImGuiNri()
     {
-        if (!m_device || (!m_sampler && m_pools.empty() && m_textures.empty()))
+        if (!m_device || (!m_sampler && !m_atlasSampler && m_pools.empty() && m_textures.empty()))
             return;
 
         ARC_WARN("[nri-graph] ImGuiNri destroyed with live NRI objects -- either Init() failed part "
@@ -1116,7 +1148,9 @@ namespace Arcane
         for (const PoolLink& link : m_pools)
             if (link.pool) core.DestroyDescriptorPool(link.pool);
         if (m_sampler) core.DestroyDescriptor(m_sampler);
+        if (m_atlasSampler) core.DestroyDescriptor(m_atlasSampler);
         m_pools.clear();
         m_sampler = nullptr;
+        m_atlasSampler = nullptr;
     }
 }

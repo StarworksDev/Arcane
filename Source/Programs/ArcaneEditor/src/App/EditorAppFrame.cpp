@@ -3124,9 +3124,11 @@ namespace Arcane::Editor
         if (m_scriptedOpenFocusFrames > 0)
         {
             --m_scriptedOpenFocusFrames;
-            if (const auto guid = Arcane::Guid::FromString(m_config.openAsset))
+            // Only an open that succeeded at boot re-requests focus: the counter is
+            // shared, so a failed --open-asset or --open-path must not be retried here.
+            if (const auto guid = Arcane::Guid::FromString(m_config.openAsset); guid && m_scriptedOpenAssetOpened)
                 (void)OpenAssetDocument(*guid);
-            if (!m_config.openPath.empty())   // focus-not-reopen through the canonical index
+            if (m_scriptedOpenPathOpened)   // focus-not-reopen through the canonical index
                 (void)m_documents.OpenPath(Arcane::Editor::SplitPathAndPoint(m_config.openPath).path);
         }
         // Start page (spec 2026-09-30 s8.4): drawn after this frame's menu
