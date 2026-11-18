@@ -285,4 +285,140 @@ namespace Arcane::Text
         }
         return g;
     }
+
+    namespace
+    {
+        struct Compiler
+        {
+            ScopeTable& scopes;
+            GrammarRulesData& out;
+
+            std::expected<std::shared_ptr<const Regex>, GrammarError> Re(const std::string& pattern, const std::string& path)
+            {
+                auto re = Regex::Compile(pattern, RegexOptions::Ucp);
+                if (!re) return Fail(path, re.error().message + " (at offset " + std::to_string(re.error().offset) + ")");
+                return *re;
+            }
+
+            ScopeRef Ref(const std::string& name)
+            {
+                if (name.empty()) return {};
+                return ScopeRef{ scopes.Intern(name), RunFlagsForScopeName(name) };
+            }
+
+            std::int32_t EmbedIndex(const std::string& name)
+            {
+                for (std::size_t i = 0; i < out.embedNames.size(); ++i)
+                    if (out.embedNames[i] == name) return static_cast<std::int32_t>(i);
+                out.embedNames.push_back(name);
+                return static_cast<std::int32_t>(out.embedNames.size() - 1);
+            }
+
+            // Returns the new rule's index. Children are compiled after the
+            // parent slot exists, so indices stay stable (`rules` may grow).
+            std::expected<std::uint32_t, GrammarError> Rule(const RuleDesc& d)
+            {
+                const std::uint32_t index = static_cast<std::uint32_t>(out.rules.size());
+                out.rules.emplace_back();
+                CompiledRule r;
+                r.kind = d.kind;
+                r.path = d.path;
+                r.scope = Ref(d.scope);
+                if (d.kind == RuleDesc::Kind::Match)
+                {
+                    auto m = Re(d.match, d.path + ".match"); if (!m) return std::unexpected(m.error());
+                    r.match = *m;
+                    for (const auto& [group, scope] : d.captures)
+                    {
+                        if (group > r.match->CaptureCount())
+                            return Fail(d.path + ".captures", "group " + std::to_string(group) + " but the pattern has " +
+                                                              std::to_string(r.match->CaptureCount()) + " groups");
+                        r.captures.emplace_back(group, Ref(scope));
+                    }
+                    for (const auto& [scope, words] : d.keywords)
+                        for (const std::string& w : words) r.keywords.insert_or_assign(w, Ref(scope));
+                }
+                else
+                {
+                    auto b = Re(d.begin, d.path + ".begin"); if (!b) return std::unexpected(b.error());
+                    auto e = Re(d.end, d.path + ".end");     if (!e) return std::unexpected(e.error());
+                    r.match = *b;
+                    r.end = *e;
+                    if (!d.escape.empty())
+                    {
+                        auto x = Re(d.escape, d.path + ".escape"); if (!x) return std::unexpected(x.error());
+                        r.escape = *x;
+                    }
+                    r.contentScope = Ref(d.contentScope);
+                    r.contentFlags = r.contentScope.id ? r.contentScope.flags : r.scope.flags;
+                    if (!d.embed.empty()) r.embed = EmbedIndex(d.embed);
+                    for (const RuleDesc& c : d.patterns)
+                    {
+                        auto child = Rule(c); if (!child) return std::unexpected(child.error());
+                        r.children.push_back(*child);
+                    }
+                }
+                out.rules[index] = std::move(r);
+                return index;
+            }
+
+            std::expected<std::shared_ptr<const Regex>, GrammarError> Optional(const std::string& pattern, const std::string& path)
+            {
+                if (pattern.empty()) return std::shared_ptr<const Regex>();
+                return Re(pattern, path);
+            }
+        };
+    }
+
+    std::expected<std::shared_ptr<const GrammarRules>, GrammarError> CompileGrammarRules(GrammarDesc desc, ScopeTable& scopes)
+    {
+        GrammarRulesData data;
+        Compiler c{ scopes, data };
+        data.rootScope = scopes.Intern(desc.scope);
+        for (const RuleDesc& d : desc.patterns)
+        {
+            auto index = c.Rule(d); if (!index) return std::unexpected(index.error());
+            data.root.push_back(*index);
+        }
+        auto first = c.Optional(desc.firstLine, "firstLine");        if (!first) return std::unexpected(first.error());
+        auto fb = c.Optional(desc.foldBegin, "foldMarkers.begin");   if (!fb) return std::unexpected(fb.error());
+        auto fe = c.Optional(desc.foldEnd, "foldMarkers.end");       if (!fe) return std::unexpected(fe.error());
+        auto ii = c.Optional(desc.indentIncrease, "indent.increase"); if (!ii) return std::unexpected(ii.error());
+        auto id = c.Optional(desc.indentDecrease, "indent.decrease"); if (!id) return std::unexpected(id.error());
+        auto wc = c.Re("[" + desc.wordChars + "]", "wordChars");     if (!wc) return std::unexpected(wc.error());
+        data.firstLine = *first;
+        data.foldBegin = *fb;
+        data.foldEnd = *fe;
+        data.indentIncrease = *ii;
+        data.indentDecrease = *id;
+        data.wordClass = *wc;
+        for (std::size_t i = 0; i < desc.symbols.size(); ++i)
+        {
+            const SymbolDesc& s = desc.symbols[i];
+            const std::string path = "symbols[" + std::to_string(i) + "]";
+            auto re = c.Re(s.match, path + ".match"); if (!re) return std::unexpected(re.error());
+            if (s.nameGroup > (*re)->CaptureCount())
+                return Fail(path, "\"name\" is group " + std::to_string(s.nameGroup) + " but the pattern has " +
+                                  std::to_string((*re)->CaptureCount()) + " groups");
+            data.symbols.push_back({ *re, s.nameGroup, s.kind });
+        }
+        data.desc = std::move(desc);
+        return std::make_shared<const GrammarRules>(std::move(data));
+    }
+
+    GrammarSnapshot LinkGrammar(std::shared_ptr<const GrammarRules> rules, std::vector<GrammarSnapshot> embeds, std::uint64_t version)
+    {
+        embeds.resize(rules->EmbedNames().size());
+        return std::make_shared<const CompiledGrammar>(std::move(rules), std::move(embeds), version);
+    }
+
+    GrammarSnapshot MakePlainTextGrammar(ScopeTable& scopes, std::uint64_t version)
+    {
+        GrammarDesc d;
+        d.name = "Plain Text";
+        d.scope = "text.plain";
+        d.lineLocal = true;
+        auto rules = CompileGrammarRules(std::move(d), scopes);
+        return LinkGrammar(std::move(*rules), {}, version);   // a rule-less desc always compiles
+    }
 }
