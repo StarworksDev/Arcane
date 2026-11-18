@@ -56,6 +56,7 @@ namespace Arcane::Text
         TooLargeForMultiline,   // the multi-line path refused the file (editor.text.multilineSearchMaxMB)
         Deferred,               // a per-frame row query met a multi-line pattern: the worker owns it
         Cancelled,
+        EngineError,            // the regex engine failed (out of memory): not the pattern's fault
     };
 
     struct SearchLimits

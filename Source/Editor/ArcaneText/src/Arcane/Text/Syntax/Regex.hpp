@@ -101,6 +101,7 @@ namespace Arcane::Text
         NotBol          = 1u << 2,   // PCRE2_NOTBOL: the subject's start is not a line start (a long line's later window)
         NotEol          = 1u << 3,   // PCRE2_NOTEOL: the subject's end is not a line end (a long line's earlier window)
         PartialHard     = 1u << 4,   // PCRE2_PARTIAL_HARD: a match that runs into the subject's end is Partial, never cut
+        Anchored        = 1u << 5,   // PCRE2_ANCHORED: the match must start AT the start offset (interpreter only)
     };
     [[nodiscard]] constexpr MatchFlags operator|(MatchFlags a, MatchFlags b) noexcept
     {

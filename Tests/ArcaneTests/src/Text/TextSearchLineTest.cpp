@@ -5,6 +5,7 @@
 #include <rapidcheck.h>
 #include <rapidcheck/catch.h>
 #include <Arcane/Text/Core/TextSearch.hpp>
+#include <algorithm>
 #include <atomic>
 #include <string>
 #include <utility>
@@ -170,5 +171,86 @@ TEST_CASE("TextSearch line path: windowed long lines report exactly the unwindow
         const RopeSnapshot s = Snap(text);
         RC_ASSERT(Ranges(TextSearch::Search(s, Q(pattern), Lim())) == model);
         RC_ASSERT(Ranges(TextSearch::Search(s, Q(pattern), Lim(window))) == model);
+    });
+}
+
+TEST_CASE("TextSearch line path: a window end inside a code point snaps back to its start (TE4-5 fix round 1, I1)", "[text-search]")
+{
+    // PCRE2's invalid-UTF fragmenting drops a hard partial that ends inside a code point, so a
+    // window cut through U+00E9 (C3 A9) or U+4E2D (E4 B8 AD) lost the match across it.
+    const RopeSnapshot two = Snap("aaaaaaa\xC3\xA9" "b");                 // window 8 ends between C3 and A9
+    CHECK(Ranges(TextSearch::Search(two, Q("\xC3\xA9" "b"), Lim(8))) == Pairs{ { 7, 10 } });
+    const RopeSnapshot three = Snap("aaaaaa\xE4\xB8\xAD" "b");            // window 8 ends between B8 and AD
+    CHECK(Ranges(TextSearch::Search(three, Q("\xE4\xB8\xAD" "b"), Lim(8))) == Pairs{ { 6, 10 } });
+    CHECK(Ranges(TextSearch::Search(three, Q("\xE4\xB8\xAD" "b"), Lim(7))) == Pairs{ { 6, 10 } });   // ends between E4 and B8
+}
+
+TEST_CASE("TextSearch line path: a cut ends with its own attempt -- short matches past it stay exact (TE4-5 fix round 1, I2)", "[text-search]")
+{
+    // The Partial at 0 (a.*z runs to the window's end) starts in the first half: it is cut, and
+    // only that attempt drops PartialHard. "1x" crossing the window's end is still carried.
+    const RopeSnapshot s = Snap("a111111x");
+    CHECK(Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim(7))) == Pairs{ { 0, 1 }, { 6, 8 } });
+    CHECK(Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim(7))) == Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim())));
+    // An end assertion at a window's end is not the line's end: no false positive after a cut.
+    CHECK(TextSearch::Search(s, Q("a.*z|1\z", true), Lim(7)).matches.empty());
+    CHECK(TextSearch::Search(s, Q("a.*z|1$", true), Lim(7)).matches.empty());
+}
+
+TEST_CASE("TextSearch line path: whole word's lookbehind sees the character before a window's start", "[text-search]")
+{
+    SearchQuery w; w.text = "foo"; w.caseSensitive = true; w.wholeWord = true;
+    const CompiledQuery word = TextSearch::Compile(w, "");
+    CHECK(TextSearch::Search(Snap("aaaaaaaafoo"), word, Lim(8)).matches.empty());            // window 2 starts on "foo"
+    CHECK(TextSearch::Search(Snap("aaaaaa\xC3\xA9" "foo"), word, Lim(8)).matches.empty());   // U+00E9 is a word character
+    CHECK(Ranges(TextSearch::Search(Snap("aaaaaaa foo"), word, Lim(8))) == Pairs{ { 8, 11 } });
+}
+
+TEST_CASE("TextSearch: SearchRows stops at its last row; cancellation is checked per window", "[text-search]")
+{
+    SearchLimits tight = Lim();
+    tight.regex.matchLimit = 1000;
+    const RopeSnapshot s = Snap("ab\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
+    const SearchResult rows = TextSearch::SearchRows(s, Q("(a+)+$", true), 0, 0, tight);    // row 1 would hit the limit
+    CHECK(rows.status == SearchStatus::Complete);
+    CHECK(rows.matches.empty());
+    std::atomic<bool> cancel{ false };
+    std::size_t hits = 0;
+    const SearchStatus st = TextSearch::ForEachMatch(Snap("a   a   a   a   a"), Q("a"), { 0, 18 }, Lim(4), &cancel, [&](const SearchHit&)
+    {
+        ++hits;
+        cancel = true;                                           // one long line: the next window sees it
+        return true;
+    }, nullptr);
+    CHECK(st == SearchStatus::Cancelled);
+    CHECK(hits == 1);
+}
+
+TEST_CASE("TextSearch line path: multibyte text, alternations and odd windows report exactly the unwindowed matches (property)", "[text-search]")
+{
+    rc::prop("windows >= 2 x the longest match + 6 == one subject per line", [] {
+        const std::vector<std::string> textChars{ "a", "b", " ", "\n", "\xC3\xA9", "\xE4\xB8\xAD", "\xF0\x9D\x84\x9E" };
+        const std::vector<std::string> patternChars{ "a", "b", "\xC3\xA9", "\xE4\xB8\xAD", "\xF0\x9D\x84\x9E", "." };
+        std::string text;
+        for (const std::string& c : *rc::gen::container<std::vector<std::string>>(rc::gen::elementOf(textChars))) text += c;
+        const int branches = *rc::gen::inRange(1, 4);
+        std::string pattern;
+        std::uint64_t longest = 0;                                   // bytes: '.' is up to 4
+        for (int b = 0; b < branches; ++b)
+        {
+            const int chars = *rc::gen::inRange(1, 4);
+            std::uint64_t bytes = 0;
+            if (b > 0) pattern += '|';
+            for (int i = 0; i < chars; ++i)
+            {
+                const std::string c = *rc::gen::elementOf(patternChars);
+                pattern += c;
+                bytes += c == "." ? 4 : c.size();
+            }
+            longest = std::max(longest, bytes);
+        }
+        const std::uint64_t window = 2 * longest + 6 + static_cast<std::uint64_t>(*rc::gen::inRange(0, 35));
+        const RopeSnapshot s = Snap(text);
+        RC_ASSERT(Ranges(TextSearch::Search(s, Q(pattern, true), Lim(window))) == Ranges(TextSearch::Search(s, Q(pattern, true), Lim())));
     });
 }
