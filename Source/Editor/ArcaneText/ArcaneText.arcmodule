@@ -9,7 +9,9 @@
   },
   "thirdParty": {
     "public": [],
-    "private": []
+    "private": [
+      "pcre2"
+    ]
   },
   "platforms": {}
 }
