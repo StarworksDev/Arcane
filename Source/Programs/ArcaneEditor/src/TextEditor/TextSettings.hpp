@@ -15,6 +15,7 @@
 #include <Arcane/Text/Core/FileCodec.hpp>
 #include <Arcane/Text/Core/TextBuffer.hpp>
 #include <Arcane/Text/Core/TextCommands.hpp>
+#include <Arcane/Text/Syntax/SyntaxLimits.hpp>
 
 #include <Arcane/Reflection.hpp>
 
@@ -68,7 +69,22 @@ namespace Arcane::Editor
         bool            ensureFinalNewline     = false;
         bool            trimTrailingWhitespace = false;
         double          watchPollSeconds       = 1.0;                // external-change poll; appends land at once, rewrites once settled (TE2-17, D-R10) (Dev)
+        // TE3 (spec s3.5, s4.1-s4.4, s4.6): syntax. The time budgets, regex
+        // limits and bracket scan are TE3-32's measured defaults.
+        std::uint32_t syntaxMaxMB            = 32;
+        std::uint32_t longLineMaxBytes       = 65536;
+        std::uint32_t tokenizeLineBudgetUs   = 2000;
+        std::uint32_t highlightFrameBudgetMs = 4;
+        std::uint32_t syncCatchUpLines       = 200;
+        std::uint32_t syncCatchUpBudgetUs    = 2000;
+        std::uint32_t regexMatchLimit        = 1000000;
+        std::uint32_t regexDepthLimit        = 10000;
+        std::uint32_t bracketScanMaxLines    = 10000;
+        std::string   languageByExtension;   // ".cfg=INI;.txt=Markdown" (Text::ParseLanguageOverrides)
     };
+
+    // editor.text.* -> the syntax engine's plain limits (MB -> bytes, ms -> us).
+    [[nodiscard]] Arcane::Text::SyntaxLimits ToSyntaxLimits(const TextSettings& s);
 
     // editor.text.follow.* (D-R10). A field's cvar is <category>.<field>, so the
     // dotted name lives in its own one-field block (category editor.text.follow).

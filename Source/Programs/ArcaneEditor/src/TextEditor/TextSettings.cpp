@@ -99,9 +99,81 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(Tooltip, "How often open text files are checked for changes on disk. Appended lines show on "
                                       "the next check; a rewrite is acted on once it settles (two checks agree, or it "
                                       "only grows), so a program mid-write is not read half-way.")
+        ARC_REFLECT_FIELD(TextSettings, syntaxMaxMB)
+            ARC_REFLECT_ATTR(DisplayName, "Syntax size limit (MB)") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 1.0, 512.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "highlight large file size threshold megabytes")
+            ARC_REFLECT_ATTR(Tooltip, "Files larger than this stop highlighting with stateful grammars. Line-local "
+                                      "grammars (logs, INI) keep highlighting at any size.")
+        ARC_REFLECT_FIELD(TextSettings, longLineMaxBytes)
+            ARC_REFLECT_ATTR(DisplayName, "Long line cap (bytes)") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 1024.0, 16777216.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "minified json tokenize cap resync")
+            ARC_REFLECT_ATTR(Tooltip, "A line longer than this is highlighted only up to the cap; the rest draws plain "
+                                      "and the next line starts from the grammar's root state.")
+        ARC_REFLECT_FIELD(TextSettings, tokenizeLineBudgetUs)
+            ARC_REFLECT_ATTR(DisplayName, "Per-line tokenize budget (us)") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 50.0, 100000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "highlight time slice partial line stall")
+            ARC_REFLECT_ATTR(Tooltip, "Wall time one line may take to tokenize before it is left partial and resumed "
+                                      "later, so a pathological line never stalls the editor.")
+        ARC_REFLECT_FIELD(TextSettings, highlightFrameBudgetMs)
+            ARC_REFLECT_ATTR(DisplayName, "Highlight worker budget (ms/frame)") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 1.0, 50.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "background worker thread colour latency")
+            ARC_REFLECT_ATTR(Tooltip, "Wall time per frame the background highlighter spends tokenizing toward the "
+                                      "visible rows.")
+        ARC_REFLECT_FIELD(TextSettings, syncCatchUpLines)
+            ARC_REFLECT_ATTR(DisplayName, "Synchronous catch-up lines") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 0.0, 10000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "ui thread highlight distance plain")
+            ARC_REFLECT_ATTR(Tooltip, "How far below the last highlighted line a visible line may be for the editor "
+                                      "to highlight it immediately; farther lines draw plain until the worker arrives.")
+        ARC_REFLECT_FIELD(TextSettings, syncCatchUpBudgetUs)
+            ARC_REFLECT_ATTR(DisplayName, "Synchronous catch-up budget (us)") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 50.0, 16000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "ui thread highlight frame time")
+            ARC_REFLECT_ATTR(Tooltip, "Wall time per frame the editor may spend highlighting visible lines itself.")
+        ARC_REFLECT_FIELD(TextSettings, regexMatchLimit)
+            ARC_REFLECT_ATTR(DisplayName, "Regex match limit") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 1000.0, 100000000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "pcre2 backtracking catastrophic grammar find")
+            ARC_REFLECT_ATTR(Tooltip, "PCRE2 match limit for grammar rules, find and vim search. A pattern that hits "
+                                      "it is stopped and reported instead of hanging.")
+        ARC_REFLECT_FIELD(TextSettings, regexDepthLimit)
+            ARC_REFLECT_ATTR(DisplayName, "Regex depth limit") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 100.0, 10000000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "pcre2 recursion backtracking interpreter")
+            ARC_REFLECT_ATTR(Tooltip, "PCRE2 depth limit for patterns the JIT could not compile (JIT-compiled patterns "
+                                      "are bounded by their stack instead).")
+        ARC_REFLECT_FIELD(TextSettings, bracketScanMaxLines)
+            ARC_REFLECT_ATTR(DisplayName, "Bracket scan lines") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Range, 100.0, 1000000.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "matching bracket pair search distance")
+            ARC_REFLECT_ATTR(Tooltip, "How many lines the matching-bracket search looks above and below the cursor.")
+        ARC_REFLECT_FIELD(TextSettings, languageByExtension)
+            ARC_REFLECT_ATTR(DisplayName, "Language by extension") ARC_REFLECT_ATTR(Category, "Syntax")
+            ARC_REFLECT_ATTR(Keywords, "grammar picker file type association syntax language")
+            ARC_REFLECT_ATTR(Tooltip, "Languages chosen in the status bar's language picker, remembered per file "
+                                      "extension: .ext=Language;...")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);
+
+    Arcane::Text::SyntaxLimits ToSyntaxLimits(const TextSettings& s)
+    {
+        Arcane::Text::SyntaxLimits l;
+        l.syntaxMaxBytes         = static_cast<std::uint64_t>(s.syntaxMaxMB) << 20;
+        l.longLineMaxBytes       = s.longLineMaxBytes;
+        l.tokenizeLineBudgetUs   = s.tokenizeLineBudgetUs;
+        l.highlightFrameBudgetUs = s.highlightFrameBudgetMs * 1000u;   // Range 1..50 ms: no overflow
+        l.syncCatchUpLines       = s.syncCatchUpLines;
+        l.syncCatchUpBudgetUs    = s.syncCatchUpBudgetUs;
+        l.bracketScanMaxLines    = s.bracketScanMaxLines;
+        l.regex.matchLimit       = s.regexMatchLimit;
+        l.regex.depthLimit       = s.regexDepthLimit;
+        return l;
+    }
 
     ARC_REFLECT_TYPE(TextFollowSettings)
         ARC_REFLECT_TYPE_ATTR(Settings, "editor.text.follow", SettingScope::PreferencesMachine, ApplyMode::Live, Audience::Editor,
