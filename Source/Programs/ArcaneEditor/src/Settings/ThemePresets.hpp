@@ -28,6 +28,7 @@ namespace Arcane::Editor
         std::string name;
         std::vector<std::pair<std::string, ImVec4>> colors;   // (field, display colour), file order; field = kThemeTokens or GraphThemeTokens()
         std::vector<std::string> unknownKeys;                  // reported, never applied
+        std::optional<std::string> syntaxJson;                 // the `syntax` block as canonical JSON (SyntaxThemeJson); nullopt = the file has none
     };
 
     inline constexpr std::array<std::string_view, 3> kThemePresetNames = { "Dark", "Light", "HighContrast" };
@@ -41,11 +42,18 @@ namespace Arcane::Editor
     // The palette's tokens, then every graph colour (the theme page's Export).
     bool WriteThemeFile(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
                         const GraphThemeColors& graph, std::string* error = nullptr);
+    // The palette, every graph colour, and a `syntax` block (canonical JSON;
+    // empty writes none) -- the theme page's Export (text editor spec s4.5).
+    bool WriteThemeFile(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
+                        const GraphThemeColors& graph, std::string_view syntaxJson, std::string* error = nullptr);
     [[nodiscard]] EditorThemeSettings ApplyThemeFileTo(const ThemeFile& file, EditorThemeSettings base);
     [[nodiscard]] GraphThemeColors ApplyThemeFileTo(const ThemeFile& file, GraphThemeColors base);
     // Sets editor.theme.<field> at SetBy::EditorUser for each colour; returns how
     // many were applied. The caller publishes.
     std::size_t ApplyThemeToRegistry(const ThemeFile& file, Arcane::CVarRegistry& registry);
+    // Sets editor.theme.syntax.rules at SetBy::EditorUser to the file's block,
+    // or to "" when it has none (the built-in syntax colours). The caller publishes.
+    bool ApplySyntaxThemeToRegistry(const ThemeFile& file, Arcane::CVarRegistry& registry);
     [[nodiscard]] std::filesystem::path ThemePresetDir();   // <exe dir>/data/EditorThemes
 
     struct ContrastRow

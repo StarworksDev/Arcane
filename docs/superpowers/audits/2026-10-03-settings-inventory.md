@@ -13,8 +13,8 @@
 |---|---|---|---|---|
 | Part 1: ArcaneCore and the vendored library configs | 92 | 101 | 28 | 1 |
 | Part 2: ArcaneClient, ArcaneRuntime, ArcaneServer, ArcaneCrashReporter | 151 | 104 | 32 | 0 |
-| Part 3: ArcaneEditor and ArcaneHub | 249 | 40 | 100 | 14 |
-| **Total** | **492** | **245** | **160** | **15** |
+| Part 3: ArcaneEditor and ArcaneHub | 250 | 40 | 100 | 14 |
+| **Total** | **493** | **245** | **160** | **15** |
 
 (SETTING rows were 82 / 126 / 207 = 415 at the freeze; the post-freeze amendments below split rows and add the names the sweeps registered.)
 
@@ -216,6 +216,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `render.residency.reservationPercent` | percent of each slice's own cap the other slice may not borrow (RenderBudgetSettings.hpp; Game Dev; Restart; 0..100; default 50) | 3D-readiness Plan C Task 3, 2026-10-25 |
 | (none) | `render.upload.frameBudgetPercent` | percent of the upload ring slot one frame's first-use uploads may take, latched with render.uploadRingBytesPerFrame; a payload over the cap takes dedicated staging, at most one per frame (RenderBudgetSettings.hpp; Game Dev; Restart; 10..100; default 50) | 3D-readiness Plan C Task 5 fix round 1, 2026-11-06 |
 | (none) | `editor.text.syntaxMaxMB`, `editor.text.longLineMaxBytes`, `editor.text.tokenizeLineBudgetUs`, `editor.text.highlightFrameBudgetMs`, `editor.text.syncCatchUpLines`, `editor.text.syncCatchUpBudgetUs`, `editor.text.regexMatchLimit`, `editor.text.regexDepthLimit`, `editor.text.bracketScanMaxLines`, `editor.text.languageByExtension` | the text editor's syntax settings (text-editor spec s3.5, s4.1-s4.4, s4.6, s8; `bracketScanMaxLines` is a CANON s8 amendment), declared by `TextSettings` | text-editor plan TE3-3 |
+| (none) | `editor.theme.syntax.rules` | the applied theme's `syntax` block (text-editor spec s4.5), declared by `EditorSyntaxThemeSettings` | text-editor plan TE3-5 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1156,6 +1157,7 @@ The 31 tokens in `Widgets/EditorTheme.hpp`, then the theme's literal alphas, the
 | App/EditorAppFrame.cpp:1959 | scene-camera frame colour | (0.45,0.62,0.78,0.75) | SETTING | editor.theme.viewport.cameraFrame | EditorThemeViewportSettings | Editor | Pref-M | Live | Color | N | — |
 | Panels/EditorPanels.cpp:1243 | console info text | gray 0.80 | DERIVED | — | — | — | — | — | — | N | should be Theme::kText (drift: 0.80 ≠ 0.878) |
 | Panels/EditorPanels.cpp:1348 | cvar reply error colour | (1.0,0.45,0.45) | DERIVED | — | — | — | — | — | — | N | should be Theme::kError (drift: ≠ #e65959) |
+| Settings/SyntaxThemeSettings.cpp | EditorSyntaxThemeSettings::rules | "" | SETTING | editor.theme.syntax.rules | EditorSyntaxThemeSettings | Editor | Pref-M | Live | string | N | the applied theme's syntax block (text editor spec s4.5); Hidden, written by theme apply/import |
 
 ### Fonts/Style
 

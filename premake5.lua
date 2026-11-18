@@ -1630,6 +1630,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/TextSettings.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/AxisColors.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePresets.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/SyntaxThemeSettings.cpp",   -- TE3-5: the .arctheme syntax block + editor.theme.syntax.rules
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePage.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ShortcutsPage.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/FontsPage.cpp",
