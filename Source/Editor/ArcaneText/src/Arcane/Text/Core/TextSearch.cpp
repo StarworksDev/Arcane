@@ -174,31 +174,36 @@ namespace Arcane::Text::TextSearch
             std::string scratch;
             MatchScratch m;                                  // this thread's match data, context and JIT stack
 
-            // Every match beginning on `row` (spec s4.2: the line is the subject; a line longer than
-            // lineWindowBytes in windows). pcre2demo's loop throughout (rev-2 4.6): after an empty
+            // Every match beginning on `row` at or after line-relative `from`, with the subject ending at
+            // line-relative `to` (an in-selection range ends there, so a match never runs past it; `to` short
+            // of the line's end is NotEol). Spec s4.2: the line is the subject; a line longer than
+            // lineWindowBytes goes in windows. pcre2demo's loop throughout (rev-2 4.6): after an empty
             // match the next attempt at the same offset is NotEmptyAtStart, so nothing repeats and a
             // longer match there still counts. A window [ws, we) starts where the search stands, with
             // 4 x MaxLookbehind() bytes of context before it (whole word's lookbehind sees the real
             // neighbour); `we` snaps back (at most 3 bytes, never to ws) to a code point's start, since
             // PCRE2's invalid-UTF fragmenting drops a hard partial that ends inside a code point. Every
-            // window but the line's last is PartialHard (rev-2 4.1), and a Partial at P is handled by
-            // where P lies in the window:
-            //  - second half: the window stops there and the NEXT window starts at P (windows overlap
-            //    at most half, so the work stays <= 2x the line);
-            //  - first half: the match at P is cut -- re-run ANCHORED at P without PartialHard and the
-            //    match it gives is reported, truncated at `we` (no match: step one code point); later
-            //    attempts in the window are PartialHard again.
-            // So every match no longer than half a window (less the <= 3-byte snap) is exact; only a
-            // longer one that starts in a window's first half is truncated at its end (spec s5.2's
-            // known limit, bounded).
-            SearchStatus ScanRow(std::uint32_t row, const FlowFn& fn, Flow& flow, std::string* message)
+            // window but the last is PartialHard (rev-2 4.1); a Partial at P is handled by where P lies:
+            //  - second half: the window stops there and the NEXT window starts at P;
+            //  - first half: the window's rest runs WITHOUT PartialHard from P, reporting only matches
+            //    that start before mid = ws + span/2; the next window starts at max(mid, the last
+            //    reported end). Partial mode turns off PCRE2's required-character and minimum-length
+            //    fast fails, so staying in it after a cut would make a.*z over a long line quadratic.
+            // Windows overlap at most half, so the work stays linear (<= 2x the line), and every match
+            // no longer than half a window (less the <= 3-byte snaps) is exact. Spec s5.2's known limit,
+            // bounded: a longer match starting in a window's first half can be cut at `we`, missed, or
+            // replaced by a shorter alternative that fits; a lookahead that reaches `we` there sees the
+            // window's end, not the line's.
+            SearchStatus ScanRow(std::uint32_t row, std::uint64_t from, std::uint64_t to, const FlowFn& fn, Flow& flow, std::string* message)
             {
-                const ByteOffset ls = rope.LineStart(row), le = rope.LineEnd(row);
-                const std::uint64_t len = le - ls;
+                const ByteOffset ls = rope.LineStart(row);
+                const std::uint64_t lineLen = rope.LineEnd(row) - ls;
+                const std::uint64_t len = std::min(to, lineLen);
+                const bool lineEnds = len == lineLen;                         // the subject's end is the line's end
                 const std::uint64_t window = limits.lineWindowBytes;
                 const std::uint64_t lookbehind = std::uint64_t{ query.regex->MaxLookbehind() } * 4;   // characters -> UTF-8 bytes
-                std::uint64_t pos = 0;           // line-relative: where the search stands
-                bool afterEmpty = false;         // the last reported match was empty and ended at `pos`
+                std::uint64_t pos = std::min(from, len);   // line-relative: where the search stands
+                bool afterEmpty = false;                    // the last reported match was empty and ended at `pos`
                 for (;;)
                 {
                     if (IsCancelled(cancel)) return SearchStatus::Cancelled;     // per window: a huge line stops promptly
@@ -207,55 +212,53 @@ namespace Arcane::Text::TextSearch
                     const std::uint64_t subjectStart = ws - std::min(ws, lookbehind);
                     scratch.clear();
                     std::uint64_t we = len;
+                    // Snaps a line-relative offset in (ws, we] back to a code point's start (<= 3 bytes, never to ws).
+                    const auto snap = [&](std::uint64_t q0)
+                    {
+                        for (std::uint64_t q = q0; q + 3 >= q0 && q > ws; --q)
+                            if (!IsContinuation(scratch[static_cast<std::size_t>(q - subjectStart)])) return q;
+                        return q0;
+                    };
                     if (last) rope.CopyTo({ ls + subjectStart, ls + len }, scratch);
                     else
                     {
-                        const std::uint64_t nominal = ws + window;               // < len: the byte at it exists
-                        rope.CopyTo({ ls + subjectStart, ls + nominal + 1 }, scratch);
-                        we = nominal;
-                        for (std::uint64_t q = nominal; q + 3 >= nominal && q > ws; --q)
-                            if (!IsContinuation(scratch[static_cast<std::size_t>(q - subjectStart)])) { we = q; break; }
+                        rope.CopyTo({ ls + subjectStart, ls + ws + window + 1 }, scratch);   // < len: the byte at the end exists
+                        we = snap(ws + window);
                         scratch.resize(static_cast<std::size_t>(we - subjectStart));
                     }
                     const std::uint64_t span = we - ws;
+                    const std::uint64_t mid = last ? we : std::max(snap(ws + span / 2), ws + 1);
                     std::size_t at = static_cast<std::size_t>(ws - subjectStart);
                     std::optional<std::uint64_t> resume;     // a second-half Partial: the next window starts at its begin
+                    bool cut = false;                        // a first-half Partial: the rest runs without PartialHard
+                    std::uint64_t reportedEnd = ws;          // the end of the last match reported in this window
                     for (;;)
                     {
                         MatchFlags flags = MatchFlags::None;
                         if (subjectStart > 0) flags = flags | MatchFlags::NotBol;  // the subject does not start the line
-                        if (!last) flags = flags | MatchFlags::NotEol | MatchFlags::PartialHard;
+                        if (!last || !lineEnds) flags = flags | MatchFlags::NotEol;
+                        if (!last && !cut) flags = flags | MatchFlags::PartialHard;
                         if (afterEmpty) flags = flags | MatchFlags::NotEmptyAtStart;
-                        MatchStatus r = m.Match(*query.regex, scratch, at, flags);
+                        const MatchStatus r = m.Match(*query.regex, scratch, at, flags);
                         if (r == MatchStatus::NoMatch) break;
                         if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, m, row, message);
                         std::size_t mb = 0, me = 0;
-                        m.Group(0, mb, me);
+                        (void)m.Group(0, mb, me);            // group 0 is always set on a Match or a Partial
                         if (r == MatchStatus::Partial)
                         {
                             const std::uint64_t p = subjectStart + mb;
-                            if (2 * (p - ws) >= span)              // second half (so p > ws): the next window holds it
+                            if (2 * (p - ws) >= span)        // second half (so p > ws): the next window holds it
                             {
                                 resume = p;
                                 afterEmpty = afterEmpty && mb == at;    // still the offset an empty match ended at
                                 break;
                             }
-                            // First half: cut. Only the match AT p, without PartialHard, so it ends by `we`.
-                            MatchFlags cut = MatchFlags::NotEol | MatchFlags::Anchored;
-                            if (subjectStart > 0) cut = cut | MatchFlags::NotBol;
-                            if (afterEmpty && mb == at) cut = cut | MatchFlags::NotEmptyAtStart;
-                            r = m.Match(*query.regex, scratch, mb, cut);
-                            if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, m, row, message);
-                            if (r != MatchStatus::Match)
-                            {
-                                std::size_t step = 1;                  // no match at p: past its code point
-                                while (mb + step < scratch.size() && step < 4 && IsContinuation(scratch[mb + step])) ++step;
-                                at = mb + step;
-                                afterEmpty = false;
-                                continue;
-                            }
-                            m.Group(0, mb, me);
+                            cut = true;                      // first half: no complete match starts before p
+                            afterEmpty = afterEmpty && mb == at;
+                            at = mb;
+                            continue;
                         }
+                        if (cut && subjectStart + mb >= mid) break;     // the next window reports it, whole
                         SearchHit hit;
                         hit.range = { ls + subjectStart + mb, ls + subjectStart + me };
                         hit.row = row;
@@ -267,6 +270,7 @@ namespace Arcane::Text::TextSearch
                         if (flow != Flow::Continue) return SearchStatus::Complete;
                         afterEmpty = me == mb;
                         at = me;
+                        reportedEnd = subjectStart + me;
                     }
                     if (resume)
                     {
@@ -274,8 +278,9 @@ namespace Arcane::Text::TextSearch
                         continue;
                     }
                     if (last) return SearchStatus::Complete;
-                    afterEmpty = afterEmpty && subjectStart + at == we;    // an empty match right at the window's end
-                    pos = we;
+                    const std::uint64_t next = cut ? std::max(mid, reportedEnd) : we;
+                    afterEmpty = afterEmpty && subjectStart + at == next;  // an empty match right where the next window starts
+                    pos = next;
                 }
             }
         };
@@ -295,7 +300,12 @@ namespace Arcane::Text::TextSearch
                 {
                     if (IsCancelled(cancel)) return SearchStatus::Cancelled;
                     Flow flow = Flow::Continue;
-                    const SearchStatus s = scanner.ScanRow(row, [&](const SearchHit& h) -> Flow
+                    // The subject starts at the area's begin and ends at the scope's end (clipped, as the
+                    // multi-line path does), so an overlapping match outside them never hides one inside.
+                    const ByteOffset ls = rope.LineStart(row);
+                    const std::uint64_t from = area.begin > ls ? area.begin - ls : 0;
+                    const std::uint64_t to = !scope ? UINT64_MAX : scope->end > ls ? scope->end - ls : 0;
+                    const SearchStatus s = scanner.ScanRow(row, from, to, [&](const SearchHit& h) -> Flow
                     {
                         if (h.range.begin < area.begin) return Flow::Continue;
                         if (h.range.begin >= area.end) return Flow::PastEnd;
@@ -373,7 +383,7 @@ namespace Arcane::Text::TextSearch
                     if (r == MatchStatus::NoMatch) break;
                     if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, m, rowAt(pos), message);
                     std::size_t mb = 0, me = 0;
-                    m.Group(0, mb, me);
+                    (void)m.Group(0, mb, me);                        // group 0 is always set on a Match
                     if (mb >= window.end) return SearchStatus::Complete;
                     SearchHit hit;
                     hit.range = { mb, me };

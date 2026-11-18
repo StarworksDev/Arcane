@@ -193,7 +193,7 @@ TEST_CASE("TextSearch line path: a cut ends with its own attempt -- short matche
     CHECK(Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim(7))) == Pairs{ { 0, 1 }, { 6, 8 } });
     CHECK(Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim(7))) == Ranges(TextSearch::Search(s, Q("a.*z|a|1x", true), Lim())));
     // An end assertion at a window's end is not the line's end: no false positive after a cut.
-    CHECK(TextSearch::Search(s, Q("a.*z|1\z", true), Lim(7)).matches.empty());
+    CHECK(TextSearch::Search(s, Q("a.*z|1\\z", true), Lim(7)).matches.empty());
     CHECK(TextSearch::Search(s, Q("a.*z|1$", true), Lim(7)).matches.empty());
 }
 
@@ -234,7 +234,9 @@ TEST_CASE("TextSearch line path: multibyte text, alternations and odd windows re
         std::string text;
         for (const std::string& c : *rc::gen::container<std::vector<std::string>>(rc::gen::elementOf(textChars))) text += c;
         const int branches = *rc::gen::inRange(1, 4);
-        std::string pattern;
+        // A never-completing first branch ('q' is not in the text) makes windows end in a Partial and
+        // cut, so windowed == unwindowed is checked through the cut path too.
+        std::string pattern = *rc::gen::arbitrary<bool>() ? "a.*q|" : "";
         std::uint64_t longest = 0;                                   // bytes: '.' is up to 4
         for (int b = 0; b < branches; ++b)
         {
@@ -253,4 +255,23 @@ TEST_CASE("TextSearch line path: multibyte text, alternations and odd windows re
         const RopeSnapshot s = Snap(text);
         RC_ASSERT(Ranges(TextSearch::Search(s, Q(pattern, true), Lim(window))) == Ranges(TextSearch::Search(s, Q(pattern, true), Lim())));
     });
+}
+
+TEST_CASE("TextSearch line path: in-selection clips the subject -- an overlapping match outside the scope never hides one inside", "[text-search]")
+{
+    SearchQuery q; q.text = "a{3}"; q.regex = true; q.caseSensitive = true; q.scope = { { 5, 10 } };
+    const CompiledQuery c = TextSearch::Compile(q, "");
+    const RopeSnapshot s = Snap("aaaaaaaaaaaa");
+    CHECK(Ranges(TextSearch::Search(s, c, Lim())) == Pairs{ { 5, 8 } });
+    CHECK(Ranges(TextSearch::Search(s, c, Lim(4))) == Pairs{ { 5, 8 } });
+}
+
+TEST_CASE("TextSearch line path: a never-completing pattern over a long line stays linear (no Partial mode after a cut)", "[text-search]")
+{
+    // a.*z over 200 KB of a's at 64 KB windows: staying PartialHard after the cut re-ran a.* to each
+    // window's end from every start (quadratic, minutes); the cut's rest runs with PCRE2's fast fails.
+    const RopeSnapshot s = Snap(std::string(200 * 1024, 'a'));
+    const SearchResult r = TextSearch::Search(s, Q("a.*z", true), Lim(64 * 1024));
+    CHECK(r.status == SearchStatus::Complete);
+    CHECK(r.matches.empty());
 }

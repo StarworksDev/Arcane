@@ -140,9 +140,8 @@ namespace Arcane::Text
         if (HasFlag(flags, MatchFlags::NotEol))          options |= PCRE2_NOTEOL;
         // The JIT compiles PCRE2_JIT_COMPLETE only, so for a PARTIAL_HARD call pcre2_match's
         // jit_check_exec finds no partial-hard code and skips the JIT; the interpreter runs it (same
-        // match/depth limits). PCRE2_ANCHORED is not a JIT match-time option: also the interpreter.
+        // match/depth limits).
         if (HasFlag(flags, MatchFlags::PartialHard))     options |= PCRE2_PARTIAL_HARD;
-        if (HasFlag(flags, MatchFlags::Anchored))        options |= PCRE2_ANCHORED;
         const int rc = pcre2_match(re.Code(), reinterpret_cast<PCRE2_SPTR>(subject.data()), subject.size(), start,
                                    options, m_matchData, m_context);
         if (rc > 0)
