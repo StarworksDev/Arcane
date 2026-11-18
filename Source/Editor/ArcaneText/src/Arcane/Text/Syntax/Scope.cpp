@@ -74,9 +74,9 @@ namespace Arcane::Text
         for (std::size_t id = 0; id < n; ++id) m_lut[id] = Resolve(static_cast<ScopeId>(id));
     }
 
-    const ScopeStyle& ScopeMap::Style(ScopeId id)
+    ScopeStyle ScopeMap::Style(ScopeId id)
     {
-        if (!m_scopes) return m_default;
+        if (!m_scopes || id >= m_scopes->Size()) return m_default;   // a corrupt id never grows the table
         if (id >= m_lut.size())
         {
             m_lut.resize(static_cast<std::size_t>(id) + 1);

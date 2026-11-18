@@ -80,7 +80,7 @@ namespace Arcane::Text
         ScopeMap() = default;
         ScopeMap(const ScopeTable& scopes, std::vector<ScopeStyleRule> rules);
 
-        [[nodiscard]] const ScopeStyle& Style(ScopeId id);
+        [[nodiscard]] ScopeStyle Style(ScopeId id);   // by value: a later call may grow the table
         [[nodiscard]] std::size_t RuleCount() const noexcept { return m_rules.size(); }
 
     private:

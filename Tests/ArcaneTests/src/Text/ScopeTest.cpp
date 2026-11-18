@@ -82,3 +82,14 @@ TEST_CASE("ScopeMap: a scope interned after the map was built resolves lazily", 
     CHECK(map.Style(late).color == PackRgba(1, 2, 3, 255));
     CHECK(PackRgba(0x11, 0x22, 0x33, 0x44) == 0x44332211u);   // IM_COL32 layout: R in the low byte
 }
+
+TEST_CASE("ScopeMap: an id beyond the table resolves to the default and leaves the table alone", "[text-scope]")
+{
+    ScopeTable t;
+    ScopeMap map(t, { { "keyword", { PackRgba(1, 2, 3, 255), true, false, false } } });
+    const ScopeId kw = t.Intern("keyword");
+    const ScopeStyle held = map.Style(kw);
+    CHECK_FALSE(map.Style(0xFFFFFFFFu).hasColor);   // would have been a ~4G-entry resize
+    CHECK_FALSE(map.Style(static_cast<ScopeId>(t.Size() + 10)).hasColor);
+    CHECK(map.Style(kw) == held);
+}
