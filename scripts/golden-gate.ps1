@@ -35,8 +35,8 @@
 #   ArcaneEditor  --backend vulkan  --compare editor-asset-page     --select-asset <textures/uv_marker.png>
 #   ArcaneEditor  --backend dx12    --compare editor-material-page  --open-asset <materials/reference_mesh.arcmat>
 #   ArcaneEditor  --backend vulkan  --compare editor-material-page  --open-asset <materials/reference_mesh.arcmat>
-#   ArcaneEditor  --backend dx12    --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3
-#   ArcaneEditor  --backend vulkan  --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3
+#   ArcaneEditor  --backend dx12    --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3 --set editor.text.caretBlink=false
+#   ArcaneEditor  --backend vulkan  --compare editor-text-doc       --open-path ReferenceProject/Verify/Text/witness-sample.md:3 --set editor.text.caretBlink=false
 #
 # THE VERDICT IS `exitReason` OUT OF THE REPORT JSON, NEVER THE RAW PROCESS
 # EXIT CODE ALONE (Source/Programs/ArcaneEditor/src/main.cpp's own exit-code table names the
@@ -377,8 +377,9 @@ $combos = @(
     @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-material-page'; Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--open-asset', '7e5a0010-0010-4010-8010-000000000010'); SelfTestExpect = 'Green' }
     # editor-text-doc (text editor TE2-21): a text document opened by path at line 3 -- the
     # document tab covers the viewport node, so the self-test's broken boot scene stays out of it.
-    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'dx12';   ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3'); SelfTestExpect = 'Green' }
-    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3'); SelfTestExpect = 'Green' }
+    # caretBlink=false: the blink phase is wall-clock, so a steady caret keeps the capture deterministic.
+    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'dx12';   ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3', '--set', 'editor.text.caretBlink=false'); SelfTestExpect = 'Green' }
+    @{ Host = 'ArcaneEditor';  Exe = 'ArcaneEditor.exe';  Reference = 'editor-text-doc'; Backend = 'vulkan'; ExpectedLevel = 'shared'; ExtraArgs = @('--open-path', 'ReferenceProject/Verify/Text/witness-sample.md:3', '--set', 'editor.text.caretBlink=false'); SelfTestExpect = 'Green' }
     # THE F3 CULL/BLEND LANES (F3 plan 2 T6, spec s9). The boot scene cannot
     # express what plan 2 shipped -- it carries no masked, transparent or
     # two-sided material at all -- so these two render a FIXTURE scene instead,

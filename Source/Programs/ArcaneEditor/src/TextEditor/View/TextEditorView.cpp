@@ -455,14 +455,19 @@ namespace Arcane::Editor
     {
         if (!m_pendingReveal)
             return;
+        const float viewH = g.clipMax.y - g.clipMin.y;
+        const float viewW = g.clipMax.x - g.clipMin.x - g.gutterW;
+        const float margin = g.glyphs->SpaceAdvance() * 4.0f;
+        // A window opened this frame (a scripted --open-path, an OpenAt) has no
+        // laid-out text area yet: scrolling against a near-empty width pushes the
+        // caret's column off the left edge. Keep the request until the view has a size.
+        if (viewW <= margin * 2.0f || viewH < g.lineH)
+            return;
         const auto [offset, center] = *m_pendingReveal;
         m_pendingReveal.reset();
         const ImVec2 p = ScreenPosOf(g, offset);
         const float y = p.y - g.textOrigin.y;
         const float x = p.x - g.textOrigin.x;
-        const float viewH = g.clipMax.y - g.clipMin.y;
-        const float viewW = g.clipMax.x - g.clipMin.x - g.gutterW;
-        const float margin = g.glyphs->SpaceAdvance() * 4.0f;
         const float scrollY = ImGui::GetScrollY();
         const float scrollX = ImGui::GetScrollX();
         if (center)

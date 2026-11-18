@@ -764,7 +764,8 @@ TEST_CASE("E13: --open-path opens a text document at a line and matches the edit
     inv.reportPath = scratch.Dir() / "witness-report.json";
     inv.args = { "--project", "ReferenceProject", "--headless", "--backend", kNativeBackendCli, "--frames", "90",
                  "--settle", "10", "--report", inv.reportPath.generic_string(),
-                 "--open-path", "ReferenceProject/Verify/Text/witness-sample.md:3", "--compare", "editor-text-doc" };
+                 "--open-path", "ReferenceProject/Verify/Text/witness-sample.md:3",
+                 "--set", "editor.text.caretBlink=false", "--compare", "editor-text-doc" };   // steady caret: the blink phase is wall-clock
     inv.hardCapMs = 180000;
     WitnessRun run = RunWitness(inv);
     INFO("host stdout: " << run.stdoutPath.string()); INFO("host stderr: " << run.stderrPath.string());
