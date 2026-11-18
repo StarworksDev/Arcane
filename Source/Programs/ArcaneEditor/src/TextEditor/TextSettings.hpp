@@ -70,7 +70,8 @@ namespace Arcane::Editor
         bool            trimTrailingWhitespace = false;
         double          watchPollSeconds       = 1.0;                // external-change poll; appends land at once, rewrites once settled (TE2-17, D-R10) (Dev)
         // TE3 (spec s3.5, s4.1-s4.4, s4.6): syntax. The time budgets, regex
-        // limits and bracket scan are TE3-32's measured defaults.
+        // limits and bracket scan defaults are provisional until TE3-32
+        // measures them.
         std::uint32_t syntaxMaxMB            = 32;
         std::uint32_t longLineMaxBytes       = 65536;
         std::uint32_t tokenizeLineBudgetUs   = 2000;

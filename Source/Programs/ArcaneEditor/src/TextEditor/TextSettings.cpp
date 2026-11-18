@@ -3,6 +3,10 @@
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Reflection.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <limits>
+
 namespace Arcane::Editor
 {
     ARC_REFLECT_TYPE(TextSettings)
@@ -166,7 +170,10 @@ namespace Arcane::Editor
         l.syntaxMaxBytes         = static_cast<std::uint64_t>(s.syntaxMaxMB) << 20;
         l.longLineMaxBytes       = s.longLineMaxBytes;
         l.tokenizeLineBudgetUs   = s.tokenizeLineBudgetUs;
-        l.highlightFrameBudgetUs = s.highlightFrameBudgetMs * 1000u;   // Range 1..50 ms: no overflow
+        // Widened and clamped: the cvar's Range (1..50 ms) keeps published
+        // values small, but a hand-built TextSettings must not wrap.
+        l.highlightFrameBudgetUs = static_cast<std::uint32_t>(
+            (std::min<std::uint64_t>)(std::uint64_t(s.highlightFrameBudgetMs) * 1000u, (std::numeric_limits<std::uint32_t>::max)()));
         l.syncCatchUpLines       = s.syncCatchUpLines;
         l.syncCatchUpBudgetUs    = s.syncCatchUpBudgetUs;
         l.bracketScanMaxLines    = s.bracketScanMaxLines;

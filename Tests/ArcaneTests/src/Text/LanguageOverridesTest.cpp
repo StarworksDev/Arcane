@@ -22,3 +22,14 @@ TEST_CASE("LanguageOverrides: format round-trips and Set replaces or appends one
     CHECK(SetLanguageOverride(text, "ini", "TOML") == ".cfg=INI;.txt=Markdown;.ini=TOML");
     CHECK(SetLanguageOverride(text, ".cfg", "") == ".txt=Markdown");   // empty grammar removes the entry
 }
+
+TEST_CASE("LanguageOverrides: Set with no extension leaves the text unchanged", "[text-registry]")
+{
+    // An extension Parse would drop (empty after trimming, or a bare dot) must
+    // not be stored as a dead "=X" segment.
+    const std::string text = ".cfg=INI;.txt=Markdown";
+    CHECK(SetLanguageOverride(text, "", "YAML") == text);
+    CHECK(SetLanguageOverride(text, "   ", "YAML") == text);
+    CHECK(SetLanguageOverride(text, ".", "YAML") == text);
+    CHECK(SetLanguageOverride(text, ".", "") == text);
+}

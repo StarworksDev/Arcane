@@ -58,6 +58,7 @@ namespace Arcane::Text
     {
         std::vector<LanguageOverride> v = ParseLanguageOverrides(text);
         const std::string ext = NormaliseExtension(extension);
+        if (ext.size() < 2) return FormatLanguageOverrides(v);   // Parse's own rule: no extension, no entry (never a dead "=X")
         const auto it = std::find_if(v.begin(), v.end(), [&](const LanguageOverride& o) { return o.extension == ext; });
         const std::string name(Trim(grammar));
         if (name.empty())

@@ -1,5 +1,6 @@
-// TE3-3: editor.text.* syntax rows (spec s3.5, s4.2, s4.4, s8). The budgets and
-// regex limits are TE3-32's measured values; this file is updated with them.
+// TE3-3: editor.text.* syntax rows (spec s3.5, s4.2, s4.4, s8). The budget and
+// regex-limit defaults are provisional until TE3-32 measures them; this file is
+// updated with the measured values.
 
 #include <catch2/catch_test_macros.hpp>
 #include "Helpers/SettingsSweep.hpp"
@@ -53,6 +54,15 @@ TEST_CASE("sweep: budgets and limits are Dev rows; the language map is a user ro
     const auto lang = CVarRegistry::Get().Explain("editor.text.languageByExtension");
     REQUIRE(lang.has_value());
     CHECK_FALSE(HasFlag(lang->flags, CVarFlags::Dev));
+}
+
+TEST_CASE("sweep: ToSyntaxLimits clamps a hand-built frame budget instead of wrapping", "[sweep][text]")
+{
+    Editor::TextSettings s{};
+    s.highlightFrameBudgetMs = 4294968u;   // * 1000 > UINT32_MAX: a 32-bit product would wrap to 704
+    CHECK(Editor::ToSyntaxLimits(s).highlightFrameBudgetUs == 0xFFFFFFFFu);
+    s.highlightFrameBudgetMs = 50u;        // the Range's top converts exactly
+    CHECK(Editor::ToSyntaxLimits(s).highlightFrameBudgetUs == 50000u);
 }
 
 TEST_CASE("sweep: ToSyntaxLimits converts units and honours a non-default value", "[sweep][text]")
