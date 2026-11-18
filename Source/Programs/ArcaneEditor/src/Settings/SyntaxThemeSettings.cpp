@@ -166,11 +166,15 @@ namespace Arcane::Editor
 
         ImVec4 TokenColor(std::string_view token, const Theme::Palette& palette)
         {
+            // ResolveSyntaxTheme is public, so a hand-built entry can carry any
+            // token: the same prefix guard KnownToken applies, and anything that
+            // fails it (or names no palette field) resolves to palette.text.
             constexpr std::string_view kPrefix = "editor.theme.";
+            if (!token.starts_with(kPrefix)) return palette.text;
             const std::string_view field = token.substr(kPrefix.size());
             for (const ThemeToken& t : kThemeTokens)
                 if (t.field == field) return palette.*(t.palette);
-            return palette.text;   // unreachable for a parsed entry (ParseSyntaxThemeJson checks the token)
+            return palette.text;
         }
     }
 

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "Helpers/TestEnvironment.hpp"
+#include "Settings/EditorThemeSettings.hpp"
 #include "Settings/SyntaxThemeSettings.hpp"
 #include "Settings/ThemePresets.hpp"
 #include "Settings/GraphThemeSettings.hpp"
@@ -160,7 +161,32 @@ TEST_CASE("Syntax theme: the built-in default uses palette tokens only and cover
     CHECK(RuleFor(rules, "markup.log.level.warning")->style.color == ImGui::ColorConvertFloat4ToU32(Theme::kDarkPalette.warning));
     CHECK(RuleFor(rules, "markup.log.level.error")->style.color == ImGui::ColorConvertFloat4ToU32(Theme::kDarkPalette.error));
     // An unreadable setting falls back to the built-in rules instead of colouring nothing.
-    CHECK(ActiveSyntaxRules("{not json", Theme::kDarkPalette).size() == rules.size());
+    const auto fallback = ActiveSyntaxRules("{not json", Theme::kDarkPalette);
+    REQUIRE(fallback.size() == rules.size());
+    REQUIRE_FALSE(fallback.empty());
+    CHECK(fallback[0].prefix == rules[0].prefix);
+    CHECK(fallback[0].style.color == rules[0].style.color);
+}
+
+TEST_CASE("Syntax theme: a hand-built entry with a bad token resolves to the text colour", "[text-theme][theme]")
+{
+    Theme::Palette p = Theme::kDarkPalette;
+    p.text = ImVec4(0.1f, 0.2f, 0.3f, 1.0f);
+    std::vector<SyntaxThemeEntry> entries(3);
+    entries[0].prefix = "short";
+    entries[0].token = "editor";                       // shorter than the "editor.theme." prefix
+    entries[1].prefix = "unprefixed";
+    entries[1].token = "textDim";                      // a real field, but no prefix
+    entries[2].prefix = "unknown";
+    entries[2].token = "editor.theme.noSuchField";     // prefixed, names no palette field
+    const auto rules = ResolveSyntaxTheme(entries, p);
+    REQUIRE(rules.size() == 3u);
+    const ImU32 text = ImGui::ColorConvertFloat4ToU32(p.text);
+    for (const auto& r : rules)
+    {
+        INFO(r.prefix);
+        CHECK(r.style.color == text);
+    }
 }
 
 TEST_CASE("Syntax theme: Dark and Light ship syntax blocks; High Contrast uses the built-in default", "[text-theme][theme]")
@@ -181,4 +207,12 @@ TEST_CASE("Syntax theme: Dark and Light ship syntax blocks; High Contrast uses t
     const auto lightRules = ActiveSyntaxRules(*light->syntaxJson, Theme::kDarkPalette);
     REQUIRE(RuleFor(lightRules, "string") != nullptr);
     CHECK(RuleFor(lightRules, "string")->style.color == IM_COL32(0xa3, 0x15, 0x15, 0xff));
+
+    // High Contrast has no block: the built-in rules resolve against ITS palette.
+    const Theme::Palette hcPalette = ToPalette(ApplyThemeFileTo(*hc, EditorThemeSettings{}));
+    const auto hcRules = ActiveSyntaxRules("", hcPalette);
+    REQUIRE(RuleFor(hcRules, "markup.log.level.warning") != nullptr);
+    REQUIRE(RuleFor(hcRules, "markup.log.level.error") != nullptr);
+    CHECK(RuleFor(hcRules, "markup.log.level.warning")->style.color == ImGui::ColorConvertFloat4ToU32(hcPalette.warning));
+    CHECK(RuleFor(hcRules, "markup.log.level.error")->style.color == ImGui::ColorConvertFloat4ToU32(hcPalette.error));
 }
