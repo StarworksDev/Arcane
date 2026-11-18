@@ -95,6 +95,17 @@ TEST_CASE("TextSearch multi-line: scope ranges are scanned one by one (a match o
     CHECK(Ranges(TextSearch::Search(t, two, Lim())) == Pairs{ { 0, 3 }, { 8, 11 } });
 }
 
+TEST_CASE("TextSearch multi-line: a window starting past a scope range reports no match before the window", "[text-search]")
+{
+    const RopeSnapshot t = Snap("a\nb a\nb a\nb");
+    CompiledQuery q = Q("x*|a\n");
+    q.scope = { { 0, 3 }, { 8, 11 } };
+    Pairs got;
+    TextSearch::ForEachMatch(t, q, { 5, 100 }, Lim(), nullptr, [&](const SearchHit& h) { got.emplace_back(h.range.begin, h.range.end); return true; }, nullptr);
+    REQUIRE_FALSE(got.empty());
+    for (const auto& g : got) CHECK(g.first >= 5);                       // the empty match at the first range's end (3) must not leak
+}
+
 TEST_CASE("TextSearch multi-line: a window limits the scan and rows are reported", "[text-search]")
 {
     const RopeSnapshot s = Snap("a\nb\na\nb\na\nb");

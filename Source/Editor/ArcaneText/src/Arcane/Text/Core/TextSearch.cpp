@@ -373,6 +373,7 @@ namespace Arcane::Text::TextSearch
             for (const ByteRange& s : areas)
             {
                 const std::size_t end = static_cast<std::size_t>(std::min<ByteOffset>(s.end, size));
+                if (window.begin > end) continue;                    // the window starts past this range: an empty match at its end would lie before the window
                 const std::string_view subject = std::string_view(text).substr(0, end);
                 std::size_t pos = static_cast<std::size_t>(std::min<ByteOffset>(std::max<ByteOffset>(window.begin, s.begin), end));
                 bool afterEmpty = false;                             // pcre2demo's loop (rev-2 4.6), as TE4-5's line path
