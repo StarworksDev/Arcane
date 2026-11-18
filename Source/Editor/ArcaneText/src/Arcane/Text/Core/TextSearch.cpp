@@ -282,6 +282,69 @@ namespace Arcane::Text::TextSearch
             }
             return SearchStatus::Complete;
         }
+
+        // Spec s4.2: a pattern that can span lines gets the whole snapshot as one
+        // contiguous subject. It runs on the worker (the find bar never calls it per
+        // frame) and is refused above multilineMaxBytes, so a 400 MB log never
+        // doubles its memory for a regex.
+        SearchStatus ForEachMaterialized(const RopeSnapshot& snapshot, const CompiledQuery& q, ByteRange window,
+                                         const SearchLimits& limits, const std::atomic<bool>* cancel, const SearchHitFn& onHit,
+                                         std::string* message)
+        {
+            const Rope& rope = snapshot.rope;
+            const std::uint64_t size = rope.Size();
+            if (size > limits.multilineMaxBytes)
+            {
+                if (message)
+                    *message = std::format("Multi-line search is limited to {} MB (editor.text.multilineSearchMaxMB); this file is {} MB.",
+                                           limits.multilineMaxBytes >> 20, (size + (std::uint64_t{ 1 } << 20) - 1) >> 20);
+                return SearchStatus::TooLargeForMultiline;
+            }
+            const std::string text = rope.ToString();
+            MatchScratch m(limits.regex);
+            std::size_t pos = static_cast<std::size_t>(std::min<ByteOffset>(window.begin, size));
+            std::uint32_t row = rope.OffsetToPoint(pos).row;
+            std::size_t counted = pos;                               // newlines counted up to here
+            const auto rowAt = [&](std::size_t offset)
+            {
+                if (offset > counted)
+                {
+                    row += static_cast<std::uint32_t>(std::count(text.begin() + static_cast<std::ptrdiff_t>(counted),
+                                                                 text.begin() + static_cast<std::ptrdiff_t>(offset), '\n'));
+                    counted = offset;
+                }
+                return row;
+            };
+            bool afterEmpty = false;                                 // pcre2demo's loop (rev-2 4.6), as TE4-5's line path
+            while (pos <= text.size())
+            {
+                if (IsCancelled(cancel)) return SearchStatus::Cancelled;
+                const MatchStatus r = m.Match(*q.regex, text, pos, afterEmpty ? MatchFlags::NotEmptyAtStart : MatchFlags::None);
+                if (r == MatchStatus::NoMatch) break;
+                if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, rowAt(pos), message);
+                std::size_t mb = 0, me = 0;
+                m.Group(0, mb, me);
+                if (mb >= window.end) break;
+                const ByteRange range{ mb, me };
+                bool inScope = q.scope.empty();
+                for (const ByteRange& s : q.scope)
+                    if (range.begin >= s.begin && range.end <= s.end) { inScope = true; break; }
+                if (inScope)
+                {
+                    SearchHit hit;
+                    hit.range = range;
+                    hit.row = rowAt(mb);
+                    hit.subject = text;
+                    hit.subjectBase = 0;
+                    hit.match = &m;
+                    hit.captureCount = q.regex->CaptureCount();
+                    if (!onHit(hit)) return SearchStatus::Complete;
+                }
+                afterEmpty = me == mb;
+                pos = me;
+            }
+            return SearchStatus::Complete;
+        }
     }
 
     SearchStatus ForEachMatch(const RopeSnapshot& snapshot, const CompiledQuery& query, ByteRange window,
@@ -294,10 +357,7 @@ namespace Arcane::Text::TextSearch
         }
         if (window.begin >= window.end || window.begin > snapshot.rope.Size()) return SearchStatus::Complete;
         if (query.multiline)
-        {
-            if (message) *message = "Multi-line search runs on the worker.";
-            return SearchStatus::Deferred;                       // TE4-6 replaces this branch with the materialized path
-        }
+            return ForEachMaterialized(snapshot, query, window, limits, cancel, onHit, message);
         return ForEachLine(snapshot, query, window, limits, cancel, onHit, message);
     }
 
