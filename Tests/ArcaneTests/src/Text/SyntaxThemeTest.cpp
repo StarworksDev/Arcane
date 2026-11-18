@@ -9,6 +9,8 @@
 #include <Arcane/Config/CVarRegistry.hpp>
 #include <Arcane/Config/Settings.hpp>
 
+#include <Arcane/Text/Syntax/Scope.hpp>
+
 #include <fstream>
 
 using namespace Arcane::Editor;
@@ -111,4 +113,72 @@ TEST_CASE("sweep: editor.theme.syntax.rules defaults to empty (the built-in colo
     REQUIRE(e.has_value());
     CHECK(e->type == Arcane::CVarType::String);
     CHECK(Arcane::HasFlag(e->flags, Arcane::CVarFlags::Hidden));
+}
+
+namespace
+{
+    std::filesystem::path PresetPath(std::string_view name) { return ThemePresetDir() / (std::string(name) + ".arctheme"); }
+
+    const Arcane::Text::ScopeStyleRule* RuleFor(const std::vector<Arcane::Text::ScopeStyleRule>& rules, std::string_view prefix)
+    {
+        for (const auto& r : rules)
+            if (r.prefix == prefix) return &r;
+        return nullptr;
+    }
+}
+
+TEST_CASE("Syntax theme: tokens resolve against the live palette; literals stay literal", "[text-theme][theme]")
+{
+    const auto entries = ParseSyntaxThemeJson(R"({"comment":{"color":"editor.theme.textDim","italic":true},"string":{"color":"#ce9178ff"}})");
+    REQUIRE(entries.has_value());
+    Theme::Palette p = Theme::kDarkPalette;
+    p.textDim = ImVec4(0.0f, 1.0f, 0.0f, 1.0f);
+    const auto rules = ResolveSyntaxTheme(*entries, p);
+    REQUIRE(rules.size() == 2u);
+    CHECK(rules[0].prefix == "comment");
+    CHECK(rules[0].style.hasColor);
+    CHECK(rules[0].style.italic);
+    CHECK(rules[0].style.color == ImGui::ColorConvertFloat4ToU32(p.textDim));
+    CHECK(rules[1].style.color == IM_COL32(0xce, 0x91, 0x78, 0xff));
+}
+
+TEST_CASE("Syntax theme: the built-in default uses palette tokens only and covers the v1 scopes", "[text-theme][theme]")
+{
+    for (const SyntaxThemeEntry& e : BuiltInSyntaxTheme())
+    {
+        INFO(e.prefix);
+        CHECK_FALSE(e.token.empty());
+    }
+    const auto rules = ActiveSyntaxRules("", Theme::kDarkPalette);
+    for (const char* prefix : { "comment", "string", "constant.numeric", "keyword", "entity.name", "markup.heading",
+                                "markup.log.level.warning", "markup.log.level.error", "markup.log.message.warning",
+                                "markup.log.message.error", "invalid" })
+    {
+        INFO(prefix);
+        CHECK(RuleFor(rules, prefix) != nullptr);
+    }
+    CHECK(RuleFor(rules, "markup.log.level.warning")->style.color == ImGui::ColorConvertFloat4ToU32(Theme::kDarkPalette.warning));
+    CHECK(RuleFor(rules, "markup.log.level.error")->style.color == ImGui::ColorConvertFloat4ToU32(Theme::kDarkPalette.error));
+    // An unreadable setting falls back to the built-in rules instead of colouring nothing.
+    CHECK(ActiveSyntaxRules("{not json", Theme::kDarkPalette).size() == rules.size());
+}
+
+TEST_CASE("Syntax theme: Dark and Light ship syntax blocks; High Contrast uses the built-in default", "[text-theme][theme]")
+{
+    const auto dark = ReadThemeFile(PresetPath("Dark"));
+    const auto light = ReadThemeFile(PresetPath("Light"));
+    const auto hc = ReadThemeFile(PresetPath("HighContrast"));
+    REQUIRE(dark.has_value());
+    REQUIRE(light.has_value());
+    REQUIRE(hc.has_value());
+    REQUIRE(dark->syntaxJson.has_value());
+    REQUIRE(light->syntaxJson.has_value());
+    CHECK_FALSE(hc->syntaxJson.has_value());
+    const auto darkRules = ActiveSyntaxRules(*dark->syntaxJson, Theme::kDarkPalette);
+    REQUIRE(RuleFor(darkRules, "string") != nullptr);
+    CHECK(RuleFor(darkRules, "string")->style.color == IM_COL32(0xce, 0x91, 0x78, 0xff));
+    CHECK(RuleFor(darkRules, "markup.log.level.warning")->style.color == ImGui::ColorConvertFloat4ToU32(Theme::kDarkPalette.warning));
+    const auto lightRules = ActiveSyntaxRules(*light->syntaxJson, Theme::kDarkPalette);
+    REQUIRE(RuleFor(lightRules, "string") != nullptr);
+    CHECK(RuleFor(lightRules, "string")->style.color == IM_COL32(0xa3, 0x15, 0x15, 0xff));
 }

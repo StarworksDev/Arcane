@@ -110,4 +110,93 @@ namespace Arcane::Editor
         }
         return doc.dump();
     }
+
+    namespace
+    {
+        SyntaxThemeEntry Tok(std::string_view prefix, std::string_view field, bool italic = false, bool bold = false)
+        {
+            SyntaxThemeEntry e;
+            e.prefix = std::string(prefix);
+            e.token = "editor.theme." + std::string(field);
+            e.italic = italic;
+            e.bold = bold;
+            return e;
+        }
+
+        const std::vector<SyntaxThemeEntry>& BuiltIn()
+        {
+            static const std::vector<SyntaxThemeEntry> entries = {
+                Tok("comment", "textDim", true),
+                Tok("string", "amberLight"),
+                Tok("constant", "amber"),
+                Tok("constant.numeric", "amber"),
+                Tok("constant.language", "accentHovered"),
+                Tok("keyword", "accentHovered"),
+                Tok("storage", "accentHovered"),
+                Tok("entity.name", "accentHovered"),
+                Tok("entity.name.function", "text", false, true),
+                Tok("entity.name.section", "accent", false, true),
+                Tok("entity.other.attribute-name", "amber"),
+                Tok("meta.preprocessor", "accent"),
+                Tok("meta.attribute", "accent"),
+                Tok("markup.heading", "accent", false, true),
+                Tok("markup.bold", "text", false, true),
+                Tok("markup.italic", "text", true),
+                Tok("markup.raw", "amberLight"),
+                Tok("markup.fenced_code", "amberLight"),
+                Tok("markup.quote", "textDim"),
+                Tok("markup.list", "textDim"),
+                Tok("markup.underline.link", "accentHovered"),
+                Tok("markup.log.level.trace", "textDim"),
+                Tok("markup.log.level.debug", "textDim"),
+                Tok("markup.log.level.info", "text"),
+                Tok("markup.log.level.warning", "warning"),
+                Tok("markup.log.level.error", "error"),
+                Tok("markup.log.level.critical", "error", false, true),
+                Tok("markup.log.message.warning", "warning"),
+                Tok("markup.log.message.error", "error"),
+                Tok("markup.log.message.critical", "error"),
+                Tok("constant.other.timestamp.log", "textDim"),
+                Tok("entity.name.logger.log", "textDim"),
+                Tok("entity.name.tag.log", "accentHovered"),
+                Tok("invalid", "error"),
+            };
+            return entries;
+        }
+
+        ImVec4 TokenColor(std::string_view token, const Theme::Palette& palette)
+        {
+            constexpr std::string_view kPrefix = "editor.theme.";
+            const std::string_view field = token.substr(kPrefix.size());
+            for (const ThemeToken& t : kThemeTokens)
+                if (t.field == field) return palette.*(t.palette);
+            return palette.text;   // unreachable for a parsed entry (ParseSyntaxThemeJson checks the token)
+        }
+    }
+
+    std::span<const SyntaxThemeEntry> BuiltInSyntaxTheme() { return BuiltIn(); }
+
+    std::vector<Arcane::Text::ScopeStyleRule> ResolveSyntaxTheme(std::span<const SyntaxThemeEntry> entries,
+                                                                const Theme::Palette& palette)
+    {
+        std::vector<Arcane::Text::ScopeStyleRule> rules;
+        rules.reserve(entries.size());
+        for (const SyntaxThemeEntry& e : entries)
+        {
+            Arcane::Text::ScopeStyle s;
+            s.color = ImGui::ColorConvertFloat4ToU32(e.token.empty() ? e.color : TokenColor(e.token, palette));
+            s.hasColor = true;
+            s.italic = e.italic;
+            s.bold = e.bold;
+            rules.push_back({ e.prefix, s });
+        }
+        return rules;
+    }
+
+    std::vector<Arcane::Text::ScopeStyleRule> ActiveSyntaxRules(std::string_view rulesJson, const Theme::Palette& palette)
+    {
+        if (!rulesJson.empty())
+            if (const auto entries = ParseSyntaxThemeJson(rulesJson)) return ResolveSyntaxTheme(*entries, palette);
+        return ResolveSyntaxTheme(BuiltIn(), palette);
+    }
 }
