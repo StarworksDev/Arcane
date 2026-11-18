@@ -75,10 +75,10 @@ namespace Arcane::Text
         : m_limits(limits)
     {
         m_matchData = pcre2_match_data_create(kInitialOvectorPairs, nullptr);
-        m_ovecPairs = kInitialOvectorPairs;
+        m_ovecPairs = m_matchData ? kInitialOvectorPairs : 0;
         m_context = pcre2_match_context_create(nullptr);
         m_jitStack = pcre2_jit_stack_create(kJitStackStartBytes, kJitStackMaxBytes, nullptr);
-        pcre2_jit_stack_assign(m_context, nullptr, m_jitStack);
+        if (m_context) pcre2_jit_stack_assign(m_context, nullptr, m_jitStack);
         ApplyLimits();
     }
 
@@ -97,6 +97,7 @@ namespace Arcane::Text
 
     void MatchScratch::ApplyLimits()
     {
+        if (!m_context) return;
         pcre2_set_match_limit(m_context, m_limits.matchLimit ? m_limits.matchLimit : BuiltInLimit(PCRE2_CONFIG_MATCHLIMIT));
         pcre2_set_depth_limit(m_context, m_limits.depthLimit ? m_limits.depthLimit : BuiltInLimit(PCRE2_CONFIG_DEPTHLIMIT));
     }
@@ -104,8 +105,10 @@ namespace Arcane::Text
     void MatchScratch::EnsureOvector(std::uint32_t pairs)
     {
         if (pairs <= m_ovecPairs) return;
+        pcre2_match_data* grown = pcre2_match_data_create(pairs, nullptr);
+        if (!grown) return;   // allocation failed: keep the old data and its pair count
         pcre2_match_data_free(m_matchData);
-        m_matchData = pcre2_match_data_create(pairs, nullptr);
+        m_matchData = grown;
         m_ovecPairs = pairs;
     }
 
@@ -125,9 +128,19 @@ namespace Arcane::Text
             return MatchStatus::NoMatch;
         }
         EnsureOvector(re.CaptureCount() + 1);
+        if (!m_context || !m_matchData || m_ovecPairs < re.CaptureCount() + 1)
+        {
+            m_lastError = PCRE2_ERROR_NOMEMORY;
+            return MatchStatus::Error;
+        }
         std::uint32_t options = 0;
         if (HasFlag(flags, MatchFlags::NotEmpty))        options |= PCRE2_NOTEMPTY;
         if (HasFlag(flags, MatchFlags::NotEmptyAtStart)) options |= PCRE2_NOTEMPTY_ATSTART;
+        if (HasFlag(flags, MatchFlags::NotBol))          options |= PCRE2_NOTBOL;
+        if (HasFlag(flags, MatchFlags::NotEol))          options |= PCRE2_NOTEOL;
+        // The JIT compiles PCRE2_JIT_COMPLETE only, so a PARTIAL_HARD call gets PCRE2_ERROR_JIT_BADOPTION
+        // inside pcre2_match, which then runs the interpreter (same match/depth limits).
+        if (HasFlag(flags, MatchFlags::PartialHard))     options |= PCRE2_PARTIAL_HARD;
         const int rc = pcre2_match(re.Code(), reinterpret_cast<PCRE2_SPTR>(subject.data()), subject.size(), start,
                                    options, m_matchData, m_context);
         if (rc > 0)
@@ -135,6 +148,12 @@ namespace Arcane::Text
             m_lastError = 0;
             m_lastSlots = static_cast<std::uint32_t>(rc);   // highest group that matched, + 1
             return MatchStatus::Match;
+        }
+        if (rc == PCRE2_ERROR_PARTIAL)
+        {
+            m_lastError = rc;
+            m_lastSlots = 1;   // ovector[0] = the partial match's start, ovector[1] = the subject's end
+            return MatchStatus::Partial;
         }
         m_lastError = rc;
         if (rc == PCRE2_ERROR_NOMATCH) return MatchStatus::NoMatch;
@@ -144,6 +163,13 @@ namespace Arcane::Text
             return MatchStatus::LimitHit;
         }
         return MatchStatus::Error;   // rc == 0 cannot happen: EnsureOvector sized the vector for every group
+    }
+
+    std::uint32_t Regex::MaxLookbehind() const noexcept
+    {
+        std::uint32_t n = 0;
+        pcre2_pattern_info(m_code, PCRE2_INFO_MAXLOOKBEHIND, &n);
+        return n;
     }
 
     bool MatchScratch::Group(std::uint32_t i, std::size_t& begin, std::size_t& end) const noexcept

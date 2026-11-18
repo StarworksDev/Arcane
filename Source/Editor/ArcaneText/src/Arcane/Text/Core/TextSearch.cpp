@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 
 namespace Arcane::Text::TextSearch
 {
@@ -130,5 +131,245 @@ namespace Arcane::Text::TextSearch
         if (compiled) out.regex = std::move(*compiled);
         else out.error = compiled.error().message.empty() ? std::string("invalid pattern") : compiled.error().message;
         return out;
+    }
+}
+
+namespace Arcane::Text::TextSearch
+{
+    namespace
+    {
+        bool IsCancelled(const std::atomic<bool>* cancel) { return cancel && cancel->load(std::memory_order_relaxed); }
+
+        std::string LimitMessage(std::uint32_t row)
+        {
+            return std::format("Search stopped: the pattern hit editor.text.regexMatchLimit / regexDepthLimit on line {}.", row + 1);
+        }
+
+        // A LimitHit or an Error from MatchScratch::Match, as the search status and its message.
+        SearchStatus Stopped(MatchStatus r, std::uint32_t row, std::string* message)
+        {
+            if (r == MatchStatus::LimitHit)
+            {
+                if (message) *message = LimitMessage(row);
+                return SearchStatus::MatchLimitHit;
+            }
+            if (message) *message = "Search stopped: the regex engine reported an error.";
+            return SearchStatus::InvalidPattern;
+        }
+
+        enum class Flow : std::uint8_t { Continue, PastEnd, Stopped };
+        using FlowFn = std::function<Flow(const SearchHit&)>;
+
+        struct LineScanner
+        {
+            LineScanner(const Rope& r, const CompiledQuery& q, const SearchLimits& l) : rope(r), query(q), limits(l), m(l.regex) {}
+            const Rope& rope;
+            const CompiledQuery& query;
+            const SearchLimits& limits;
+            std::string scratch;
+            MatchScratch m;                                  // this thread's match data, context and JIT stack
+
+            // Every match beginning on `row` (spec s4.2: the line is the subject; a line longer than
+            // lineWindowBytes in windows). pcre2demo's loop throughout (rev-2 4.6): after an empty
+            // match the next attempt at the same offset is NotEmptyAtStart, so nothing repeats and a
+            // longer match there still counts. A window starts where the search stands, with
+            // 4 x MaxLookbehind() bytes of context before it (whole word's lookbehind sees the real
+            // neighbour); every window but the line's last is PartialHard, so a match that would run
+            // past its end comes back Partial and the NEXT window starts at it (rev-2 4.1). Only a
+            // match longer than a whole window is re-run without PartialHard and cut at the window's
+            // end (spec s5.2's known limit).
+            SearchStatus ScanRow(std::uint32_t row, const FlowFn& fn, Flow& flow, std::string* message)
+            {
+                const ByteOffset ls = rope.LineStart(row), le = rope.LineEnd(row);
+                const std::uint64_t len = le - ls;
+                const std::uint64_t window = limits.lineWindowBytes;
+                const std::uint64_t lookbehind = std::uint64_t{ query.regex->MaxLookbehind() } * 4;   // characters -> UTF-8 bytes
+                std::uint64_t pos = 0;           // line-relative: where the search stands
+                bool afterEmpty = false;         // the last reported match was empty and ended at `pos`
+                for (;;)
+                {
+                    const std::uint64_t ws = pos;
+                    const bool last = window == 0 || len - ws <= window;           // the line's last (or only) window
+                    const std::uint64_t we = last ? len : ws + window;
+                    const std::uint64_t subjectStart = ws - std::min(ws, lookbehind);
+                    scratch.clear();
+                    rope.CopyTo({ ls + subjectStart, ls + we }, scratch);
+                    std::size_t at = static_cast<std::size_t>(ws - subjectStart);
+                    bool cut = false;                        // a match longer than this window: take it cut at `we`
+                    std::optional<std::uint64_t> resume;     // a Partial: the next window starts at its begin
+                    for (;;)
+                    {
+                        MatchFlags flags = MatchFlags::None;
+                        if (subjectStart > 0) flags = flags | MatchFlags::NotBol;  // the subject does not start the line
+                        if (!last) flags = flags | MatchFlags::NotEol;
+                        if (!last && !cut) flags = flags | MatchFlags::PartialHard;
+                        if (afterEmpty) flags = flags | MatchFlags::NotEmptyAtStart;
+                        const MatchStatus r = m.Match(*query.regex, scratch, at, flags);
+                        if (r == MatchStatus::NoMatch) break;
+                        if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, row, message);
+                        std::size_t mb = 0, me = 0;
+                        m.Group(0, mb, me);
+                        if (r == MatchStatus::Partial)
+                        {
+                            if (subjectStart + mb > ws)
+                            {
+                                resume = subjectStart + mb;
+                                afterEmpty = afterEmpty && mb == at;    // still the offset an empty match ended at
+                                break;
+                            }
+                            cut = true;                                // starts at the window's start: no window holds it
+                            continue;                                  // the same offset again, without PartialHard
+                        }
+                        SearchHit hit;
+                        hit.range = { ls + subjectStart + mb, ls + subjectStart + me };
+                        hit.row = row;
+                        hit.subject = scratch;
+                        hit.subjectBase = ls + subjectStart;
+                        hit.match = &m;
+                        hit.captureCount = query.regex->CaptureCount();
+                        flow = fn(hit);
+                        if (flow != Flow::Continue) return SearchStatus::Complete;
+                        afterEmpty = me == mb;
+                        at = me;
+                    }
+                    if (resume)
+                    {
+                        pos = *resume;
+                        continue;
+                    }
+                    if (last) return SearchStatus::Complete;
+                    afterEmpty = afterEmpty && subjectStart + at == we;    // an empty match right at the window's end
+                    pos = we;
+                }
+            }
+        };
+
+        SearchStatus ForEachLine(const RopeSnapshot& snapshot, const CompiledQuery& q, ByteRange window, const SearchLimits& limits,
+                                 const std::atomic<bool>* cancel, const SearchHitFn& onHit, std::string* message)
+        {
+            const Rope& rope = snapshot.rope;
+            const ByteOffset size = rope.Size();
+            LineScanner scanner(rope, q, limits);
+            bool stopped = false;
+            const auto scanArea = [&](ByteRange area, const ByteRange* scope) -> SearchStatus
+            {
+                const std::uint32_t first = rope.OffsetToPoint(std::min<ByteOffset>(area.begin, size)).row;
+                const std::uint32_t last = rope.OffsetToPoint(std::min<ByteOffset>(area.end, size)).row;
+                for (std::uint32_t row = first;; ++row)
+                {
+                    if (IsCancelled(cancel)) return SearchStatus::Cancelled;
+                    Flow flow = Flow::Continue;
+                    const SearchStatus s = scanner.ScanRow(row, [&](const SearchHit& h) -> Flow
+                    {
+                        if (h.range.begin < area.begin) return Flow::Continue;
+                        if (h.range.begin >= area.end) return Flow::PastEnd;
+                        if (scope && (h.range.begin < scope->begin || h.range.end > scope->end)) return Flow::Continue;
+                        return onHit(h) ? Flow::Continue : Flow::Stopped;
+                    }, flow, message);
+                    if (s != SearchStatus::Complete) return s;
+                    if (flow == Flow::Stopped) { stopped = true; return SearchStatus::Complete; }
+                    if (flow == Flow::PastEnd || row == last) break;
+                }
+                return SearchStatus::Complete;
+            };
+            if (q.scope.empty()) return scanArea(window, nullptr);
+            for (const ByteRange& s : q.scope)
+            {
+                const ByteRange area{ std::max(window.begin, s.begin), std::min(window.end, s.end + 1) };
+                if (area.begin >= area.end) continue;
+                const SearchStatus status = scanArea(area, &s);
+                if (status != SearchStatus::Complete || stopped) return status;
+            }
+            return SearchStatus::Complete;
+        }
+    }
+
+    SearchStatus ForEachMatch(const RopeSnapshot& snapshot, const CompiledQuery& query, ByteRange window,
+                              const SearchLimits& limits, const std::atomic<bool>* cancel, const SearchHitFn& onHit, std::string* message)
+    {
+        if (!query.Valid())
+        {
+            if (message) *message = query.error;
+            return query.error.empty() ? SearchStatus::EmptyQuery : SearchStatus::InvalidPattern;
+        }
+        if (window.begin >= window.end || window.begin > snapshot.rope.Size()) return SearchStatus::Complete;
+        if (query.multiline)
+        {
+            if (message) *message = "Multi-line search runs on the worker.";
+            return SearchStatus::Deferred;                       // TE4-6 replaces this branch with the materialized path
+        }
+        return ForEachLine(snapshot, query, window, limits, cancel, onHit, message);
+    }
+
+    SearchResult Search(const RopeSnapshot& snapshot, const CompiledQuery& query, const SearchLimits& limits, const std::atomic<bool>* cancel)
+    {
+        SearchResult out;
+        out.version = snapshot.version;
+        bool capped = false;
+        out.status = ForEachMatch(snapshot, query, { 0, snapshot.rope.Size() + 1 }, limits, cancel, [&](const SearchHit& h)
+        {
+            out.matches.push_back(h.range);
+            if (limits.maxMatches != 0 && out.matches.size() >= limits.maxMatches) { capped = true; return false; }
+            return true;
+        }, &out.message);
+        if (capped && out.status == SearchStatus::Complete)
+        {
+            out.status = SearchStatus::MaxMatchesHit;
+            out.message = std::format("Stopped after {} matches.", limits.maxMatches);
+        }
+        return out;
+    }
+
+    SearchResult SearchRows(const RopeSnapshot& snapshot, const CompiledQuery& query, std::uint32_t firstRow, std::uint32_t lastRow,
+                            const SearchLimits& limits)
+    {
+        SearchResult out;
+        out.version = snapshot.version;
+        if (query.Valid() && query.multiline) { out.status = SearchStatus::Deferred; return out; }
+        const Rope& rope = snapshot.rope;
+        const std::uint32_t last = std::min(lastRow, rope.LineCount() - 1);
+        if (firstRow > last) return out;
+        const ByteRange window{ rope.LineStart(firstRow), rope.LineEnd(last) + 1 };
+        out.status = ForEachMatch(snapshot, query, window, limits, nullptr, [&](const SearchHit& h)
+        {
+            out.matches.push_back(h.range);
+            return true;
+        }, &out.message);
+        return out;
+    }
+
+    std::optional<ByteRange> FindNext(const RopeSnapshot& snapshot, const CompiledQuery& query, ByteOffset from, bool forward, bool wrap,
+                                      const SearchLimits& limits, SearchStatus* status, const std::atomic<bool>* cancel, std::string* message,
+                                      bool notEmptyAtFrom)
+    {
+        SearchStatus local = SearchStatus::Complete;
+        SearchStatus& st = status ? *status : local;
+        const ByteOffset end = snapshot.rope.Size() + 1;
+        from = std::min<ByteOffset>(from, end - 1);
+        std::optional<ByteRange> found;
+        const auto first = [&](ByteRange window)
+        {
+            st = ForEachMatch(snapshot, query, window, limits, cancel, [&](const SearchHit& h)
+            {
+                if (notEmptyAtFrom && h.range.begin == from && h.range.end == from) return true;   // the empty match we stand on
+                found = h.range;
+                return false;
+            }, message);
+        };
+        const auto last = [&](ByteRange window)
+        {
+            st = ForEachMatch(snapshot, query, window, limits, cancel, [&](const SearchHit& h) { found = h.range; return true; }, message);
+        };
+        if (forward)
+        {
+            first({ from, end });
+            if (!found && wrap && st == SearchStatus::Complete && from > 0) first({ 0, from });
+        }
+        else
+        {
+            last({ 0, from });
+            if (!found && wrap && st == SearchStatus::Complete) last({ from, end });
+        }
+        return found;
     }
 }

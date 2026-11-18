@@ -76,7 +76,9 @@ namespace Arcane::Text
         // The pattern text contains \G, so its result depends on the start
         // offset: the tokenizer never reuses a cached match for it (TE3-9).
         [[nodiscard]] bool UsesStartAnchor() const noexcept { return m_usesStartAnchor; }
-        [[nodiscard]] pcre2_real_code_8* Code() const noexcept { return m_code; }
+        [[nodiscard]] const pcre2_real_code_8* Code() const noexcept { return m_code; }
+        // The longest lookbehind in CHARACTERS (PCRE2_INFO_MAXLOOKBEHIND); a UTF-8 window needs 4x that in bytes.
+        [[nodiscard]] std::uint32_t MaxLookbehind() const noexcept;
 
     private:
         Regex() = default;
@@ -89,13 +91,16 @@ namespace Arcane::Text
         bool               m_usesStartAnchor = false;
     };
 
-    enum class MatchStatus : std::uint8_t { Match, NoMatch, LimitHit, Error };
+    enum class MatchStatus : std::uint8_t { Match, NoMatch, LimitHit, Error, Partial };
 
     enum class MatchFlags : std::uint32_t
     {
         None            = 0,
         NotEmpty        = 1u << 0,   // PCRE2_NOTEMPTY: an empty match never counts
         NotEmptyAtStart = 1u << 1,   // PCRE2_NOTEMPTY_ATSTART: no empty match AT the start offset
+        NotBol          = 1u << 2,   // PCRE2_NOTBOL: the subject's start is not a line start (a long line's later window)
+        NotEol          = 1u << 3,   // PCRE2_NOTEOL: the subject's end is not a line end (a long line's earlier window)
+        PartialHard     = 1u << 4,   // PCRE2_PARTIAL_HARD: a match that runs into the subject's end is Partial, never cut
     };
     [[nodiscard]] constexpr MatchFlags operator|(MatchFlags a, MatchFlags b) noexcept
     {

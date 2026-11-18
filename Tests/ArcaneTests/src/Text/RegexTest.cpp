@@ -3,6 +3,8 @@
 #include <Arcane/Text/Syntax/Regex.hpp>
 
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <thread>
 #include <vector>
 
@@ -140,4 +142,47 @@ TEST_CASE("Regex: one compiled pattern is shared read-only by two threads, each 
     t0.join(); t1.join();
     CHECK(found[0] == 8000);
     CHECK(found[1] == 8000);
+}
+
+TEST_CASE("Regex: Code() is const, MaxLookbehind counts characters", "[text-regex]")
+{
+    static_assert(std::is_same_v<decltype(std::declval<const Regex&>().Code()), const pcre2_real_code_8*>);
+    CHECK(MustCompile("(?<=abc)x")->MaxLookbehind() == 3u);
+    CHECK(MustCompile("x")->MaxLookbehind() == 0u);
+}
+
+TEST_CASE("MatchScratch: NotBol/NotEol move the anchors; PartialHard reports a match running into the subject's end", "[text-regex]")
+{
+    MatchScratch scratch(RegexLimits{});
+    CHECK(scratch.Match(*MustCompile("^ab"), "ab", 0, MatchFlags::NotBol) == MatchStatus::NoMatch);
+    CHECK(scratch.Match(*MustCompile("ab$"), "ab", 0, MatchFlags::NotEol) == MatchStatus::NoMatch);
+    CHECK(scratch.Match(*MustCompile("ab$"), "ab", 0) == MatchStatus::Match);
+    CHECK(scratch.Match(*MustCompile("aaaa"), "bbaa", 0) == MatchStatus::NoMatch);
+    REQUIRE(scratch.Match(*MustCompile("aaaa"), "bbaa", 0, MatchFlags::PartialHard) == MatchStatus::Partial);
+    std::size_t b = 0, e = 0;
+    REQUIRE(scratch.Group(0, b, e));
+    CHECK(b == 2u); CHECK(e == 4u);                          // the partial match's start and the subject's end
+    CHECK(scratch.Match(*MustCompile("aaaa"), "aaaa", 0, MatchFlags::PartialHard) == MatchStatus::Match);
+}
+
+TEST_CASE("MatchScratch: depthLimit reaches PCRE2 (interpreter, small limit -> LimitHit)", "[text-regex]")
+{
+    const auto re = MustCompile("^(?:a|b)+$", RegexOptions::NoJit);
+    const std::string subject(5000, 'a');
+    MatchScratch generous(RegexLimits{ 0, 0 });
+    CHECK(generous.Match(*re, subject, 0) == MatchStatus::Match);
+    MatchScratch tight(RegexLimits{ 0, 10 });
+    CHECK(tight.Match(*re, subject, 0) == MatchStatus::LimitHit);
+    CHECK(tight.LimitHits() == 1u);
+}
+
+TEST_CASE("Regex: the Multiline option makes ^ match right after an LF, and only then", "[text-regex]")
+{
+    MatchScratch scratch(RegexLimits{});
+    const std::string subject = "a\nb";
+    CHECK(scratch.Match(*MustCompile("^b"), subject, 0) == MatchStatus::NoMatch);
+    REQUIRE(scratch.Match(*MustCompile("^b", RegexOptions::Multiline), subject, 0) == MatchStatus::Match);
+    std::size_t b = 0, e = 0;
+    REQUIRE(scratch.Group(0, b, e));
+    CHECK(b == 2u); CHECK(e == 3u);
 }
