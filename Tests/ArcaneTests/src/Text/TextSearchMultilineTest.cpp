@@ -2,6 +2,7 @@
 // with ^/$ at every line (PCRE2_MULTILINE), refused above multilineMaxBytes.
 #include <catch2/catch_test_macros.hpp>
 #include <Arcane/Text/Core/TextSearch.hpp>
+#include <atomic>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +68,8 @@ TEST_CASE("TextSearch multi-line: a file above the limit is refused with a messa
     CHECK(r.status == SearchStatus::TooLargeForMultiline);
     CHECK(r.matches.empty());
     CHECK(r.message.find("editor.text.multilineSearchMaxMB") != std::string::npos);
+    CHECK(r.message.find("8 bytes") != std::string::npos);        // a sub-MB limit is not printed as "0 MB"
+    CHECK(r.message.find("0 MB") == std::string::npos);
     CHECK(TextSearch::SearchRows(Snap("a\nb"), Q("a\\nb"), 0, 1, Lim()).status == SearchStatus::Deferred);
 }
 
@@ -77,4 +80,35 @@ TEST_CASE("TextSearch multi-line: a catastrophic pattern hits the match limit on
     const SearchResult r = TextSearch::Search(Snap("ok\naaaaaaaaaaaaaaaaaaaaaaaaaaaaab\n"), Q("(a+)+\\n"), tight);
     CHECK(r.status == SearchStatus::MatchLimitHit);
     CHECK(r.message.find("editor.text.regexMatchLimit") != std::string::npos);
+    CHECK(r.message.find("on line 1.") != std::string::npos);   // the line the failing attempt began on (the search's start)
+}
+
+TEST_CASE("TextSearch multi-line: scope ranges are scanned one by one (a match overlapping the scope's start does not hide the in-scope one)", "[text-search]")
+{
+    const RopeSnapshot s = Snap("aaaaaaaaaaaa");
+    CompiledQuery q = Q("a{3}", true, true);
+    q.scope = { { 5, 10 } };
+    CHECK(Ranges(TextSearch::Search(s, q, Lim())) == Pairs{ { 5, 8 } });   // no match past the scope's end either
+    CompiledQuery two = Q("a\nb");
+    const RopeSnapshot t = Snap("a\nb a\nb a\nb");
+    two.scope = { { 0, 3 }, { 8, 11 } };
+    CHECK(Ranges(TextSearch::Search(t, two, Lim())) == Pairs{ { 0, 3 }, { 8, 11 } });
+}
+
+TEST_CASE("TextSearch multi-line: a window limits the scan and rows are reported", "[text-search]")
+{
+    const RopeSnapshot s = Snap("a\nb\na\nb\na\nb");
+    std::vector<std::uint32_t> rows;
+    const SearchStatus st = TextSearch::ForEachMatch(s, Q("a\nb"), { 4, 100 }, Lim(), nullptr, [&](const SearchHit& h) { rows.push_back(h.row); return true; }, nullptr);
+    CHECK(st == SearchStatus::Complete);
+    CHECK(rows == std::vector<std::uint32_t>{ 2, 4 });
+    rows.clear();
+    TextSearch::ForEachMatch(s, Q("a\nb"), { 0, 3 }, Lim(), nullptr, [&](const SearchHit& h) { rows.push_back(h.row); return true; }, nullptr);
+    CHECK(rows == std::vector<std::uint32_t>{ 0 });
+}
+
+TEST_CASE("TextSearch multi-line: a cancelled search returns Cancelled", "[text-search]")
+{
+    std::atomic<bool> cancel{ true };
+    CHECK(TextSearch::Search(Snap("a\nb"), Q("a\nb"), Lim(), &cancel).status == SearchStatus::Cancelled);
 }

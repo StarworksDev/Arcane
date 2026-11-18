@@ -331,16 +331,20 @@ namespace Arcane::Text::TextSearch
             const std::uint64_t size = rope.Size();
             if (size > limits.multilineMaxBytes)
             {
+                const auto fmt = [](std::uint64_t bytes)
+                {
+                    return bytes >= (std::uint64_t{ 1 } << 20) ? std::format("{:.1f} MB", static_cast<double>(bytes) / 1048576.0)
+                                                              : std::format("{} bytes", bytes);
+                };
                 if (message)
-                    *message = std::format("Multi-line search is limited to {} MB (editor.text.multilineSearchMaxMB); this file is {} MB.",
-                                           limits.multilineMaxBytes >> 20, (size + (std::uint64_t{ 1 } << 20) - 1) >> 20);
+                    *message = std::format("Multi-line search is limited to {} (editor.text.multilineSearchMaxMB); this file is {}.",
+                                           fmt(limits.multilineMaxBytes), fmt(size));
                 return SearchStatus::TooLargeForMultiline;
             }
             const std::string text = rope.ToString();
             MatchScratch m(limits.regex);
-            std::size_t pos = static_cast<std::size_t>(std::min<ByteOffset>(window.begin, size));
-            std::uint32_t row = rope.OffsetToPoint(pos).row;
-            std::size_t counted = pos;                               // newlines counted up to here
+            std::uint32_t row = 0;
+            std::size_t counted = 0;                                 // newlines counted up to here (rows only move forward)
             const auto rowAt = [&](std::size_t offset)
             {
                 if (offset > counted)
@@ -351,33 +355,37 @@ namespace Arcane::Text::TextSearch
                 }
                 return row;
             };
-            bool afterEmpty = false;                                 // pcre2demo's loop (rev-2 4.6), as TE4-5's line path
-            while (pos <= text.size())
+            // One pass per normalized scope range (an empty scope is one range over the whole text), as the
+            // line path does: the subject ends at the range's end so a match cannot run past the scope,
+            // while lookbehind still sees the text before it.
+            std::vector<ByteRange> areas = q.scope;
+            if (areas.empty()) areas.push_back({ 0, size });
+            for (const ByteRange& s : areas)
             {
-                if (IsCancelled(cancel)) return SearchStatus::Cancelled;
-                const MatchStatus r = m.Match(*q.regex, text, pos, afterEmpty ? MatchFlags::NotEmptyAtStart : MatchFlags::None);
-                if (r == MatchStatus::NoMatch) break;
-                if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, m, rowAt(pos), message);
-                std::size_t mb = 0, me = 0;
-                m.Group(0, mb, me);
-                if (mb >= window.end) break;
-                const ByteRange range{ mb, me };
-                bool inScope = q.scope.empty();
-                for (const ByteRange& s : q.scope)
-                    if (range.begin >= s.begin && range.end <= s.end) { inScope = true; break; }
-                if (inScope)
+                const std::size_t end = static_cast<std::size_t>(std::min<ByteOffset>(s.end, size));
+                const std::string_view subject = std::string_view(text).substr(0, end);
+                std::size_t pos = static_cast<std::size_t>(std::min<ByteOffset>(std::max<ByteOffset>(window.begin, s.begin), end));
+                bool afterEmpty = false;                             // pcre2demo's loop (rev-2 4.6), as TE4-5's line path
+                while (pos <= subject.size())
                 {
+                    if (IsCancelled(cancel)) return SearchStatus::Cancelled;
+                    const MatchStatus r = m.Match(*q.regex, subject, pos, afterEmpty ? MatchFlags::NotEmptyAtStart : MatchFlags::None);
+                    if (r == MatchStatus::NoMatch) break;
+                    if (r == MatchStatus::LimitHit || r == MatchStatus::Error) return Stopped(r, m, rowAt(pos), message);
+                    std::size_t mb = 0, me = 0;
+                    m.Group(0, mb, me);
+                    if (mb >= window.end) return SearchStatus::Complete;
                     SearchHit hit;
-                    hit.range = range;
+                    hit.range = { mb, me };
                     hit.row = rowAt(mb);
-                    hit.subject = text;
+                    hit.subject = subject;
                     hit.subjectBase = 0;
                     hit.match = &m;
                     hit.captureCount = q.regex->CaptureCount();
                     if (!onHit(hit)) return SearchStatus::Complete;
+                    afterEmpty = me == mb;
+                    pos = me;
                 }
-                afterEmpty = me == mb;
-                pos = me;
             }
             return SearchStatus::Complete;
         }
