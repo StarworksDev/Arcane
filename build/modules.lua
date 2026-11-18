@@ -20,6 +20,7 @@ ARC_THIRDPARTY = {
     Mosaic={include="ThirdParty/Mosaic/include"},
     bc7enc_rdo={include="ThirdParty/bc7enc_rdo",link="bc7enc_rdo"},
     cgltf={include="ThirdParty/cgltf"}, meshoptimizer={include="ThirdParty/meshoptimizer/src",link="meshoptimizer"},
+    pcre2={include="ThirdParty/pcre2/include",link="pcre2"},   -- text editor regex (ArcaneText, private)
 }
 
 -- SDL3 discovery (the prebuilt vendor module's @SDL3_*@ placeholders,

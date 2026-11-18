@@ -226,3 +226,50 @@ TEST_CASE("meshoptimizer: vertex-cache optimization preserves the triangle set",
     CHECK(before == after);
 }
 
+
+// ---------------------------------------------------------------- PCRE2
+// PCRE2 10.49 (text editor spec s4.2): the 8-bit library is built with
+// Unicode and JIT; the editor compiles every pattern with PCRE2_UTF |
+// PCRE2_MATCH_INVALID_UTF, so a subject holding a raw invalid byte matches
+// instead of failing. JIT is available on every CI leg (x64 Windows, x86_64
+// Linux, arm64 macOS).
+#define PCRE2_STATIC
+#define PCRE2_CODE_UNIT_WIDTH 8
+#include <pcre2.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+
+TEST_CASE("PCRE2: the 8-bit library JIT-compiles and matches, invalid UTF tolerated", "[vendor][pcre2]")
+{
+    std::uint32_t jit = 0;
+    REQUIRE(pcre2_config(PCRE2_CONFIG_JIT, &jit) >= 0);
+    CHECK(jit == 1u);
+
+    int errorCode = 0;
+    PCRE2_SIZE errorOffset = 0;
+    pcre2_code* code = pcre2_compile(reinterpret_cast<PCRE2_SPTR>("(\\d+)-(\\w+)"), PCRE2_ZERO_TERMINATED,
+                                     PCRE2_UTF | PCRE2_MATCH_INVALID_UTF | PCRE2_UCP, &errorCode, &errorOffset, nullptr);
+    REQUIRE(code != nullptr);
+    REQUIRE(pcre2_jit_compile(code, PCRE2_JIT_COMPLETE) == 0);
+    std::size_t jitSize = 0;
+    REQUIRE(pcre2_pattern_info(code, PCRE2_INFO_JITSIZE, &jitSize) == 0);
+    CHECK(jitSize > 0u);
+
+    pcre2_match_data* md = pcre2_match_data_create(8, nullptr);
+    REQUIRE(md != nullptr);
+    const std::string subject = "id 42-abc";
+    REQUIRE(pcre2_match(code, reinterpret_cast<PCRE2_SPTR>(subject.data()), subject.size(), 0, 0, md, nullptr) == 3);
+    const PCRE2_SIZE* ov = pcre2_get_ovector_pointer(md);
+    CHECK(ov[0] == 3u); CHECK(ov[1] == 9u);   // "42-abc"
+    CHECK(ov[2] == 3u); CHECK(ov[3] == 5u);   // "42"
+    CHECK(ov[4] == 6u); CHECK(ov[5] == 9u);   // "abc"
+
+    const std::string invalid = std::string("x") + '\xE9' + "y 7-q";   // a lone Latin-1 byte
+    REQUIRE(pcre2_match(code, reinterpret_cast<PCRE2_SPTR>(invalid.data()), invalid.size(), 0, 0, md, nullptr) == 3);
+    CHECK(pcre2_get_ovector_pointer(md)[0] == 4u);
+
+    pcre2_match_data_free(md);
+    pcre2_code_free(code);
+}

@@ -283,6 +283,7 @@ workspace "Arcane"
     IncludeDir["bc7enc_rdo"]       = ARC_ROOT .. "/ThirdParty/bc7enc_rdo"
     IncludeDir["cgltf"]            = ARC_ROOT .. "/ThirdParty/cgltf"
     IncludeDir["meshoptimizer"]    = ARC_ROOT .. "/ThirdParty/meshoptimizer/src"
+    IncludeDir["pcre2"]            = ARC_ROOT .. "/ThirdParty/pcre2/include"
 
     local engine_modules = arc_modules_load {
         "Source", "ThirdParty/imgui/ImGui.arcmodule", "ThirdParty/imgui-node-editor/ImGuiNodeEditor.arcmodule",
@@ -309,6 +310,7 @@ group "ThirdParty"
     if not ARC_MONOLITHIC_LAYOUT then
         include "ThirdParty/bc7enc_rdo"
         include "ThirdParty/meshoptimizer"
+        include "ThirdParty/pcre2"
     end
 group ""
 
@@ -2096,6 +2098,7 @@ project "ArcaneTests"
         "%{IncludeDir.bc7enc_rdo}",   -- Task 4: AssetPipelineImporterTest.cpp drives bc7decomp.h directly for the decode-block sanity test
         "%{IncludeDir.cgltf}",          -- F2c Task 1: VendorSmokeTest.cpp drives cgltf_parse/cgltf_validate directly
         "%{IncludeDir.meshoptimizer}",  -- F2c Task 1: VendorSmokeTest.cpp drives meshopt_generateVertexRemap/optimizeVertexCache directly
+        "%{IncludeDir.pcre2}",   -- TE3-1: VendorSmokeTest.cpp drives pcre2_compile/pcre2_jit_compile/pcre2_match directly
         "%{wks.location}/Source/Programs/arcbuild/src",   -- Driver.hpp for the [build] units (arcbuild Task 2)
         "%{wks.location}/Source/Programs/ArcaneServer/src",   -- ServerConfig.hpp/ServerReport.hpp for the [server] units (Core-DLL split Task 6)
         "%{wks.location}/Source/Programs/ArcaneCrashReporter/src",   -- ReporterArgs.hpp for the [reporter] units (crash window plan 2, Task 4)
@@ -2120,7 +2123,7 @@ project "ArcaneTests"
     -- meshoptimizer (F2c Task 1): ArcaneAssetPipeline links it transitively (same
     -- reasoning), and VendorSmokeTest.cpp's own arrival-gate cases call
     -- meshopt_generateVertexRemap/optimizeVertexCache directly.
-    links { "Catch2", "rapidcheck", "enkiTS", "freetype", "msdfgen", "NRI", "Manifold2D", "bc7enc_rdo", "meshoptimizer" }
+    links { "Catch2", "rapidcheck", "enkiTS", "freetype", "msdfgen", "NRI", "Manifold2D", "bc7enc_rdo", "meshoptimizer", "pcre2" }
 
     -- MOSAIC_ENSURE/MOSAIC_ENSURE_ALWAYS (most of AssertRoutingTest.cpp) are
     -- defined UNCONDITIONALLY, outside the MOSAIC_ASSERTS_ACTIVE gate this

@@ -25,6 +25,7 @@ file is authoritative. Summary:
 | msdfgen | `ThirdParty/msdfgen` | MIT (`LICENSE.txt`) |
 | nlohmann/json | `ThirdParty/nlohmann` | MIT |
 | NRI (NVIDIA Render Interface) | `ThirdParty/NRI` | MIT (`LICENSE.txt`) |
+| PCRE2 | `ThirdParty/pcre2` | BSD-3-Clause WITH PCRE2-exception (`LICENCE.md`); JIT (sljit) BSD-2-Clause (`deps/sljit/LICENSE`) |
 | PicoSHA2 | `ThirdParty/picosha2` | MIT |
 | premake5 (binary) | `ThirdParty/premake5` | BSD 3-Clause |
 | rapidcheck | `ThirdParty/rapidcheck` | BSD 2-Clause (`LICENSE.md`) |

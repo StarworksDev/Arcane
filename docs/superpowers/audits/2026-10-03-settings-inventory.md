@@ -13,8 +13,8 @@
 |---|---|---|---|---|
 | Part 1: ArcaneCore and the vendored library configs | 92 | 101 | 28 | 1 |
 | Part 2: ArcaneClient, ArcaneRuntime, ArcaneServer, ArcaneCrashReporter | 151 | 104 | 32 | 0 |
-| Part 3: ArcaneEditor and ArcaneHub | 239 | 40 | 100 | 14 |
-| **Total** | **482** | **245** | **160** | **15** |
+| Part 3: ArcaneEditor and ArcaneHub | 249 | 40 | 100 | 14 |
+| **Total** | **492** | **245** | **160** | **15** |
 
 (SETTING rows were 82 / 126 / 207 = 415 at the freeze; the post-freeze amendments below split rows and add the names the sweeps registered.)
 
@@ -215,6 +215,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `render.texture.residencyBudgetBytes` | the texture slice of the device residency account, latched at account creation (RenderBudgetSettings.hpp; Game; Restart; 64 MiB..16 GiB; default 512 MiB) | 3D-readiness Plan C Task 3, 2026-10-25 |
 | (none) | `render.residency.reservationPercent` | percent of each slice's own cap the other slice may not borrow (RenderBudgetSettings.hpp; Game Dev; Restart; 0..100; default 50) | 3D-readiness Plan C Task 3, 2026-10-25 |
 | (none) | `render.upload.frameBudgetPercent` | percent of the upload ring slot one frame's first-use uploads may take, latched with render.uploadRingBytesPerFrame; a payload over the cap takes dedicated staging, at most one per frame (RenderBudgetSettings.hpp; Game Dev; Restart; 10..100; default 50) | 3D-readiness Plan C Task 5 fix round 1, 2026-11-06 |
+| (none) | `editor.text.syntaxMaxMB`, `editor.text.longLineMaxBytes`, `editor.text.tokenizeLineBudgetUs`, `editor.text.highlightFrameBudgetMs`, `editor.text.syncCatchUpLines`, `editor.text.syncCatchUpBudgetUs`, `editor.text.regexMatchLimit`, `editor.text.regexDepthLimit`, `editor.text.bracketScanMaxLines`, `editor.text.languageByExtension` | the text editor's syntax settings (text-editor spec s3.5, s4.1-s4.4, s4.6, s8; `bracketScanMaxLines` is a CANON s8 amendment), declared by `TextSettings` | text-editor plan TE3-3 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1654,6 +1655,16 @@ Tunables inside the stores that are not already listed under the viewport and la
 | TextEditor/TextSettings.hpp | trim trailing whitespace on save | off | SETTING | editor.text.trimTrailingWhitespace | TextSettings | Editor | Pref-M | Live | — | N | spec s5.3 (TE2-2) |
 | TextEditor/TextSettings.hpp | external-change poll interval | 1 s | SETTING | editor.text.watchPollSeconds | TextSettings | Editor Dev | Pref-M | Live | 0.05..60 | N | spec s5.3 "debounced" (TE2-2; appends act at once, CANON D6); = editor.assets.watchPollSeconds' cadence |
 | TextEditor/TextSettings.hpp (TextFollowSettings) | replacement settle cap | 2000 ms (measured: M = 39.3 ms, i7-12700K / 990 PRO, floor-clamped) | SETTING | editor.text.follow.maxDebounceMs | TextFollowSettings | Editor Dev | Pref-M | Live | 250..60000 | N | text editor D-R10 (TE2-17): a rewrite / truncation / rotation still changing this long after it was first seen loads as it is; s8 amendment (spec rev 7) |
+| TextEditor/TextSettings.hpp | syntaxMaxMB | 32 MB | SETTING | editor.text.syntaxMaxMB | TextSettings | Editor Dev | Pref-M | Live | 1..512 | N | stateful grammars stop above it (spec s3.5) |
+| TextEditor/TextSettings.hpp | longLineMaxBytes | 65536 B | SETTING | editor.text.longLineMaxBytes | TextSettings | Editor Dev | Pref-M | Live | 1024..16777216 | N | tokenize cap + next-line root resync (spec s3.5) |
+| TextEditor/TextSettings.hpp | tokenizeLineBudgetUs | 2000 us (TE3-32 measures) | SETTING | editor.text.tokenizeLineBudgetUs | TextSettings | Editor Dev | Pref-M | Live | 50..100000 | N | partial-line budget (spec s4.3) |
+| TextEditor/TextSettings.hpp | highlightFrameBudgetMs | 4 ms (TE3-32 measures) | SETTING | editor.text.highlightFrameBudgetMs | TextSettings | Editor Dev | Pref-M | Live | 1..50 | N | worker slice per frame (spec s4.4) |
+| TextEditor/TextSettings.hpp | syncCatchUpLines | 200 lines | SETTING | editor.text.syncCatchUpLines | TextSettings | Editor Dev | Pref-M | Live | 0..10000 | N | UI catch-up distance (spec s4.4) |
+| TextEditor/TextSettings.hpp | syncCatchUpBudgetUs | 2000 us (TE3-32 measures) | SETTING | editor.text.syncCatchUpBudgetUs | TextSettings | Editor Dev | Pref-M | Live | 50..16000 | N | UI catch-up time per frame (spec s4.4) |
+| TextEditor/TextSettings.hpp | regexMatchLimit | 1000000 (TE3-32 measures) | SETTING | editor.text.regexMatchLimit | TextSettings | Editor Dev | Pref-M | Live | 1000..100000000 | N | PCRE2 match limit everywhere (spec s4.2) |
+| TextEditor/TextSettings.hpp | regexDepthLimit | 10000 (TE3-32 measures) | SETTING | editor.text.regexDepthLimit | TextSettings | Editor Dev | Pref-M | Live | 100..10000000 | N | PCRE2 depth limit, interpreter path (spec s4.2) |
+| TextEditor/TextSettings.hpp | bracketScanMaxLines | 10000 lines (TE3-32 measures) | SETTING | editor.text.bracketScanMaxLines | TextSettings | Editor Dev | Pref-M | Live | 100..1000000 | N | bound on the bracket-pair search (spec s4.6; added to the s8 list by CANON D29 -- the search needs a bound) |
+| TextEditor/TextSettings.hpp | languageByExtension | "" | SETTING | editor.text.languageByExtension | TextSettings | Editor | Pref-M | Live | string | N | language picker memory (spec s4.1) |
 
 ### Existing cvars (e)
 
