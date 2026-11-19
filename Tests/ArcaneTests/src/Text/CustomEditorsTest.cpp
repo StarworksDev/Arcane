@@ -65,3 +65,13 @@ TEST_CASE("CustomEditors: minted ids are valid and unique; empty args mean the q
     CHECK(EffectiveArgs(existing[0]) == "\"{file}\"");
     CHECK(EffectiveArgs(CustomEditor{ "x", "X", "x.exe", "-a {file}" }) == "-a {file}");
 }
+
+TEST_CASE("CustomEditors: invalid UTF-8 in a field formats without throwing and parses back with U+FFFD", "[text-openers]")
+{
+    const std::vector<CustomEditor> list{ { "bad", std::string("N\xC3x"), "C:/ed.exe", "" } };
+    std::string text;
+    REQUIRE_NOTHROW(text = FormatCustomEditors(list));
+    const CustomEditorList again = ParseCustomEditors(text);
+    REQUIRE(again.editors.size() == 1);
+    CHECK(again.editors[0].name == std::string("N\xEF\xBF\xBD" "x"));
+}

@@ -66,7 +66,7 @@ namespace Arcane::Editor::Openers
         nlohmann::json arr = nlohmann::json::array();
         for (const CustomEditor& e : editors)
             arr.push_back({ { "id", e.id }, { "name", e.name }, { "exe", e.exe }, { "args", e.args } });
-        return arr.dump();
+        return arr.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);   // invalid UTF-8 becomes U+FFFD, never a throw (R3-14)
     }
 
     const CustomEditor* FindCustomEditor(std::span<const CustomEditor> editors, std::string_view id)
