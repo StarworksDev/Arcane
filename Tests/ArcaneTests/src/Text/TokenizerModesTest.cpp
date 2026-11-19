@@ -6,7 +6,6 @@
 #include <Arcane/Text/Syntax/Tokenizer.hpp>
 
 #include <mutex>
-#include <set>
 
 using namespace Arcane::Text;
 using Arcane::Test::CompileTestGrammar;
@@ -200,6 +199,43 @@ TEST_CASE("Tokenizer modes: a budget stop inside a run of empty steps resumes wi
     CHECK_FALSE(part.partial);   // with the counter reset on resume, the line would stop at byte 0 forever
     CHECK(DescribeRuns(part, scopes) == DescribeRuns(full, scopes));
     CHECK(part.endState == full.endState);
+}
+
+TEST_CASE("Tokenizer modes: a budget stop that lands exactly at end of line still resumes, so a zero-width end closes there", "[text-tokenizer]")
+{
+    ScopeTable scopes; StateTable states; MatchScratch scratch{ RegexLimits{} };
+    // "#" opens the region (step 1) and fifteen "a" matches (steps 2..16) reach the end of the line; the budget
+    // check before step 17 fires at pos == size, where only the zero-width end "$" is left to match.
+    const GrammarSnapshot g = CompileTestGrammar(R"j({"format":"arcsyntax","version":1,"name":"Eol","scope":"source.eol",
+        "patterns":[{"begin":"#","end":"$","scope":"comment.line.x","patterns":[{"match":"a","scope":"k.x"}]}]})j", scopes);
+    Tokenizer t(*g, states, scratch);
+    const std::string line = "#" + std::string(15, 'a');
+    const LineTokens full = t.TokenizeLine(line, StateTable::kRoot);
+    REQUIRE_FALSE(full.partial);
+    REQUIRE(full.endState == StateTable::kRoot);   // the unbudgeted run closes the region at EOL
+
+    std::uint64_t now = 0;
+    const std::function<std::uint64_t()> clock = [&now] { return now += 10; };
+    TokenizeOptions opt;
+    opt.lineBudgetUs = 1;   // every 16th step stops the line
+    opt.clock = &clock;
+    LineTokens part = t.TokenizeLine(line, StateTable::kRoot, opt);
+    int resumes = 0;
+    while (part.partial && resumes < 1000)
+    {
+        t.ResumeLine(line, part, opt);
+        ++resumes;
+    }
+    CHECK_FALSE(part.partial);
+    CHECK(part.endState == full.endState);   // incremental == full (spec s4.3, s11.2)
+    CHECK(DescribeRuns(part, scopes) == DescribeRuns(full, scopes));
+    REQUIRE(part.runs.size() == full.runs.size());
+    for (std::size_t i = 0; i < full.runs.size(); ++i)
+    {
+        CHECK(part.runs[i].byteStart == full.runs[i].byteStart);
+        CHECK(part.runs[i].scope == full.runs[i].scope);
+        CHECK(part.runs[i].flags == full.runs[i].flags);
+    }
 }
 
 TEST_CASE("Tokenizer modes: fold markers are detected per line", "[text-tokenizer]")

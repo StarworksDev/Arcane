@@ -87,6 +87,8 @@ namespace Arcane::Text
         [[nodiscard]] FoldMarker FoldMarkerOf(std::string_view subject);
         void OnLimitHit(const Candidate& c, const TokenizeOptions& options);
         [[nodiscard]] bool Disabled(const Candidate& c) const noexcept;
+        // End and BoundaryEnd both search the rule's `end` regex: one disabled key for both.
+        [[nodiscard]] static std::uint8_t DisabledKindOf(Candidate::Kind kind) noexcept;
         void BuildCandidates(const std::vector<StateFrame>& stack);
         [[nodiscard]] const CompiledRule& RuleOf(const StateFrame& f) const;
         [[nodiscard]] const CompiledRule& RuleOf(const Candidate& c) const;

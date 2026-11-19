@@ -204,11 +204,10 @@ TEST_CASE("CompiledGrammar::Embed: an out-of-range index is unresolved, never an
         const int afterFirst = guard.Count();
         CHECK(outer->Embed(1) == nullptr);
         // ARC_ENSURE reports once per call site per process (AssertRoutingTest's
-        // LATCH NOTE; Grammar.hpp's Embed names this case). The first call here
-        // reports at most once -- exactly once unless an earlier out-of-range
-        // caller already latched the site, so no exact count is order-safe -- and
-        // the second call at the same site never reports again.
-        CHECK(afterFirst <= 1);
+        // LATCH NOTE). Grammar.hpp's Embed documents this case as the site's ONLY
+        // test caller, so the first call here reports exactly once, and the
+        // second call at the same site never reports again.
+        CHECK(afterFirst == 1);
         CHECK(guard.Count() == afterFirst);
     }
 

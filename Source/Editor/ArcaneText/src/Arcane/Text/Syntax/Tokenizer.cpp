@@ -92,9 +92,16 @@ namespace Arcane::Text
         return FoldMarker::None;
     }
 
+    // The disabled-rule key of a candidate kind. End and BoundaryEnd both search the rule's `end` regex,
+    // so they share one key: a limit hit on either disables both, and "end" is reported once per line.
+    std::uint8_t Tokenizer::DisabledKindOf(Candidate::Kind kind) noexcept
+    {
+        return static_cast<std::uint8_t>(kind == Candidate::Kind::BoundaryEnd ? Candidate::Kind::End : kind);
+    }
+
     bool Tokenizer::Disabled(const Candidate& c) const noexcept
     {
-        const auto kind = static_cast<std::uint8_t>(c.kind);
+        const auto kind = DisabledKindOf(c.kind);
         for (const DisabledRuleRef& d : m_disabled)
             if (d.grammar == c.grammar && d.rule == c.rule && d.kind == kind) return true;
         return false;
@@ -102,7 +109,7 @@ namespace Arcane::Text
 
     void Tokenizer::OnLimitHit(const Candidate& c, const TokenizeOptions& options)
     {
-        m_disabled.push_back({ c.grammar, c.rule, static_cast<std::uint8_t>(c.kind) });
+        m_disabled.push_back({ c.grammar, c.rule, DisabledKindOf(c.kind) });
         if (!options.problems) return;
         const CompiledRule& r = RuleOf(c);
         std::string_view which = "match";
@@ -267,7 +274,11 @@ namespace Arcane::Text
         BuildCandidates(stack);
         for (;;)
         {
-            if (options.lineBudgetUs && steps > 0 && steps % kBudgetCheckStride == 0 && now() - t0 >= options.lineBudgetUs)
+            // Never at pos == size: Finish reads a stop there as a finished line, and a zero-width end
+            // ("$", "(?=...)") may still close a region at EOL. The steps left there are bounded by
+            // kNoProgressLimit.
+            if (options.lineBudgetUs && pos < subject.size() && steps > 0 && steps % kBudgetCheckStride == 0 &&
+                now() - t0 >= options.lineBudgetUs)
                 return pos;   // partial: the caller records resumeAt = pos and the state here
 
             std::size_t best = m_candidates.size();
