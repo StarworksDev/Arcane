@@ -179,6 +179,14 @@ namespace Arcane::Editor
 
     bool SetOpenerFor(std::string_view key, const std::optional<Openers::OpenerId>& opener, std::string* note)
     {
+        if (opener && opener->kind == Openers::OpenerKind::Custom && !Openers::IsValidCustomId(opener->custom))
+        {
+            if (note)
+                *note = "Not saved: invalid custom program id '" + opener->custom + "'.";
+            return false;   // nothing is written: no User/EditorUser layer is materialised
+        }
+        if (note)
+            note->clear();
         return WriteFilesSetting("openWith", Openers::SetOpenWith(Openers::FormatOpenWith(CurrentOpenWith()), key, opener), note);
     }
 

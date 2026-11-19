@@ -245,3 +245,13 @@ TEST_CASE("TE7-3 carry: SetOpenWith refuses a malformed custom id and drops malf
     CHECK(O::SetOpenWith("text=arcaneText", ".cpp", O::OpenerId::Custom("")) == "text=arcaneText");
     CHECK(O::SetOpenWith("text=arcaneText;garbage", ".cpp", O::OpenerId::Custom("ok")) == "text=arcaneText;.cpp=custom:ok");
 }
+
+TEST_CASE("TE7-3 fix: SetOpenerFor with an invalid custom id writes nothing and says so", "[sweep][files]")
+{
+    std::string note;
+    CHECK_FALSE(Editor::SetOpenerFor(".cpp", O::OpenerId::Custom("a;b"), &note));
+    CHECK(note.find("invalid custom program id") != std::string::npos);
+    CHECK_FALSE(HoldsRung("editor.files.openWith", SetBy::User));
+    CHECK_FALSE(HoldsRung("editor.files.openWith", SetBy::EditorUser));
+    CHECK(Editor::ReadFilesSettings().openWithText == std::string(O::kDefaultOpenWith));
+}
