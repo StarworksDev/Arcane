@@ -97,10 +97,21 @@ namespace Arcane::Text
             std::filesystem::path path;
             std::string text;
         };
+        // What a grammar claims for detection. A grammar that fails to compile
+        // keeps its claim (spec s4.1) so a lower-priority grammar cannot take
+        // its files and hide the breakage; it resolves to Plain Text.
+        struct Claim
+        {
+            std::vector<std::string> files;
+            std::string firstLineText;
+            std::shared_ptr<const Regex> firstLine;
+            [[nodiscard]] bool SameAs(const Claim& o) const { return files == o.files && firstLineText == o.firstLineText; }
+        };
         struct Entry
         {
             std::shared_ptr<const GrammarRules> rules;   // nullptr = named but invalid -> Plain Text
             std::size_t sourceIndex = 0;
+            Claim claim;
         };
         struct PluginText
         {
@@ -114,6 +125,7 @@ namespace Arcane::Text
         {
             std::map<std::string, GrammarSnapshot, std::less<>> grammars;   // by name (Plain Text included)
             std::vector<std::string> priority;   // names, lowest priority first (source order of the winning entry)
+            std::map<std::string, Claim, std::less<>> claims;   // detection claims by name (broken grammars included)
             GrammarSnapshot plain;
         };
 

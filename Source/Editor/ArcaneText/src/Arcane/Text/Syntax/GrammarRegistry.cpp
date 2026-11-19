@@ -100,6 +100,9 @@ namespace Arcane::Text
     void GrammarRegistry::Reload()
     {
         const std::shared_ptr<const Table> previous = Acquire();   // this thread is the only writer
+        // The signature is taken BEFORE the sources are read: a save landing in
+        // between then costs one extra reload instead of a lost update.
+        Signature signature = ScanSignature();
         const std::vector<Source> sources = GatherSources();
         std::map<std::string, std::vector<GrammarProblem>> problems;
         std::map<std::string, Entry, std::less<>> entries;
@@ -121,18 +124,27 @@ namespace Arcane::Text
                     continue;   // name unknown: an earlier grammar of that name stays
                 }
                 const std::string name = desc->name;
+                Claim claim;
+                claim.files = desc->files;
+                claim.firstLineText = desc->firstLine;
+                if (!desc->firstLine.empty())
+                    if (auto re = Regex::Compile(desc->firstLine)) claim.firstLine = std::move(*re);
                 auto compiled = CompileGrammarRules(std::move(*desc), m_scopes);
                 if (!compiled)
                 {
                     problems[key].push_back({ GrammarProblem::Kind::Invalid, src.label, name, compiled.error().rulePath,
                                               compiled.error().message });
-                    entries.insert_or_assign(name, Entry{ nullptr, i });   // named but broken -> Plain Text (spec s4.1)
+                    entries.insert_or_assign(name, Entry{ nullptr, i, std::move(claim) });   // named but broken -> Plain Text (spec s4.1)
                     continue;
                 }
                 rules = std::move(*compiled);
             }
             usedRules.emplace(src.text, rules);
-            entries.insert_or_assign(rules->Name(), Entry{ rules, i });
+            Claim claim;
+            claim.files = rules->Desc().files;
+            claim.firstLineText = rules->Desc().firstLine;
+            claim.firstLine = rules->FirstLine();
+            entries.insert_or_assign(rules->Name(), Entry{ rules, i, std::move(claim) });
         }
         m_rulesByText = std::move(usedRules);
 
@@ -190,12 +202,22 @@ namespace Arcane::Text
 
         // A change of detection order alone (the same texts moved between
         // search entries) also counts: Detect answers differently then.
-        const bool changed = linked != previous->grammars || priority != previous->priority;
+        std::map<std::string, Claim, std::less<>> claims;
+        for (const auto& [name, entry] : entries) claims.emplace(name, entry.claim);
+        bool claimsChanged = claims.size() != previous->claims.size();
+        if (!claimsChanged)
+        {
+            auto b = previous->claims.cbegin();
+            for (auto a = claims.cbegin(); a != claims.cend(); ++a, ++b)
+                if (a->first != b->first || !a->second.SameAs(b->second)) { claimsChanged = true; break; }
+        }
+        const bool changed = linked != previous->grammars || priority != previous->priority || claimsChanged;
         if (changed)
         {
             auto table = std::make_shared<Table>();
             table->grammars = std::move(linked);
             table->priority = std::move(priority);
+            table->claims = std::move(claims);
             table->plain = std::move(plain);
             std::shared_ptr<const Table> retired;   // the old table dies outside the lock
             {
@@ -204,7 +226,7 @@ namespace Arcane::Text
             }
             m_generation.fetch_add(1, std::memory_order_release);
         }
-        m_signature = ScanSignature();
+        m_signature = std::move(signature);
         Publish(std::move(problems));
         RetireStaleLimitRows();
     }
@@ -280,9 +302,10 @@ namespace Arcane::Text
             for (auto it = table->priority.rbegin(); it != table->priority.rend(); ++it)
             {
                 const GrammarSnapshot g = find(*it);
-                if (!g) continue;
-                for (const std::string& f : g->Rules().Desc().files)
-                    if (wholeName ? f == base : (!ext.empty() && f == ext)) return g;
+                const auto claim = table->claims.find(*it);
+                if (!g || claim == table->claims.end()) continue;
+                for (const std::string& f : claim->second.files)
+                    if (wholeName ? f == base : (!ext.empty() && f == ext)) return g;   // a broken grammar's g is Plain Text
             }
         // 3. firstLine. A MatchScratch belongs to one thread (spec s4.2) and
         // Detect may run on any thread, so the scratch is this call's own.
@@ -292,7 +315,9 @@ namespace Arcane::Text
             for (auto it = table->priority.rbegin(); it != table->priority.rend(); ++it)
             {
                 const GrammarSnapshot g = find(*it);
-                if (g && g->Rules().FirstLine() && scratch.Match(*g->Rules().FirstLine(), firstLine, 0) == MatchStatus::Match)
+                const auto claim = table->claims.find(*it);
+                if (g && claim != table->claims.end() && claim->second.firstLine &&
+                    scratch.Match(*claim->second.firstLine, firstLine, 0) == MatchStatus::Match)
                     return g;
             }
         }

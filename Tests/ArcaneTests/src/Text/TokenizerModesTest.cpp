@@ -226,6 +226,7 @@ TEST_CASE("Tokenizer modes: a budget stop that lands exactly at end of line stil
         t.ResumeLine(line, part, opt);
         ++resumes;
     }
+    CHECK(resumes == 0);   // the stop that would land at end of line never fires: the zero-width end closes in the first call
     CHECK_FALSE(part.partial);
     CHECK(part.endState == full.endState);   // incremental == full (spec s4.3, s11.2)
     CHECK(DescribeRuns(part, scopes) == DescribeRuns(full, scopes));
@@ -236,6 +237,24 @@ TEST_CASE("Tokenizer modes: a budget stop that lands exactly at end of line stil
         CHECK(part.runs[i].scope == full.runs[i].scope);
         CHECK(part.runs[i].flags == full.runs[i].flags);
     }
+
+    // A longer line ("#" + 30 "a", 31 steps) is stopped mid-line by the same budget, resumes, and still equals the unbudgeted run.
+    const std::string longLine = "#" + std::string(30, 'a');
+    const LineTokens longFull = t.TokenizeLine(longLine, StateTable::kRoot);
+    REQUIRE_FALSE(longFull.partial);
+    now = 0;
+    LineTokens longPart = t.TokenizeLine(longLine, StateTable::kRoot, opt);
+    CHECK(longPart.partial);   // a mid-line budget stop does fire here
+    int longResumes = 0;
+    while (longPart.partial && longResumes < 1000)
+    {
+        t.ResumeLine(longLine, longPart, opt);
+        ++longResumes;
+    }
+    CHECK(longResumes >= 1);
+    CHECK_FALSE(longPart.partial);
+    CHECK(longPart.endState == longFull.endState);
+    CHECK(DescribeRuns(longPart, scopes) == DescribeRuns(longFull, scopes));
 }
 
 TEST_CASE("Tokenizer modes: fold markers are detected per line", "[text-tokenizer]")

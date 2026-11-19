@@ -304,9 +304,11 @@ TEST_CASE("GrammarRegistry: a reader thread acquires whole snapshots while Reloa
     GrammarRegistry reg;
     reg.SetSearchDirs(d.All());
     // Padding: a bigger table makes the old table's teardown -- the window an unguarded publish would expose -- longer.
+    // Every pad carries a firstLine that never matches, so Detect(..., "#!/bin/sh") really runs scratch.Match
+    // for each of them on whichever thread calls it (a shared mutable MatchScratch would race here).
     for (int i = 0; i < 40; ++i)
         reg.RegisterPluginGrammar("pad", "P" + std::to_string(i),
-                                  Grammar("Pad" + std::to_string(i), "[\".p" + std::to_string(i) + "\"]"));
+                                  Grammar("Pad" + std::to_string(i), "[\".p" + std::to_string(i) + "\"]", R"j("firstLine":"^\\x01never",)j"));
     const std::string innerA = Grammar("Inner", R"j([".in"])j");
     const std::string innerB = Grammar("Inner", R"j([".in", ".inner"])j");
     reg.RegisterPluginGrammar("toggle", "Inner", innerA);
@@ -346,6 +348,8 @@ TEST_CASE("GrammarRegistry: a reader thread acquires whole snapshots while Reloa
         reg.UnregisterPluginGrammars("toggle");
         reg.RegisterPluginGrammar("toggle", "Inner", i % 2 == 0 ? innerB : innerA);
         reg.Reload();
+        const GrammarSnapshot byLine = reg.Detect("script", "#!/bin/sh", {});   // a firstLine Detect on the UI thread too
+        if (!byLine || byLine->Name() != "Plain Text") torn.fetch_add(1);
     }
     const std::uint64_t readsDuringReloads = reads.load();
     stop.store(true, std::memory_order_release);
@@ -504,4 +508,23 @@ TEST_CASE("GrammarRegistry: Plain Text is MakePlainTextGrammar and the answer fo
     const std::vector<LanguageOverride> rememberedGone{ { ".zzz", "Deleted" } };
     CHECK(reg.Detect("x.zzz", "", rememberedGone) == plain);
     CHECK(reg.Detect("x.ok", "", {})->Name() == "Ok");   // detection itself works
+}
+
+TEST_CASE("GrammarRegistry: a broken grammar keeps its files and firstLine claim and resolves to Plain Text", "[text-registry]")
+{
+    Dirs d;
+    // The engine's "Good" claims .zz; the project's "Broken" claims .zz and a shebang, but its pattern fails to compile.
+    Write(d.engine / "Good.arcsyntax", Grammar("Good", R"([".zz"])", R"("firstLine":"^#!good",)"));
+    Write(d.project / "Broken.arcsyntax",
+          Grammar("Broken", R"([".zz"])", R"("firstLine":"^#!broken",)", R"([{"match":"(oops"}])"));
+    GrammarRegistry reg;
+    reg.SetSearchDirs(d.All());
+    reg.Reload();
+    REQUIRE(reg.Find("Good") != nullptr);
+    REQUIRE(reg.Find("Broken") != nullptr);
+    CHECK(reg.Find("Broken")->Name() == "Plain Text");   // broken -> Plain Text snapshot
+    // The later (project) entry wins the extension even though it is broken: the breakage is not hidden by Good.
+    CHECK(reg.Detect("a.zz", "", {})->Name() == "Plain Text");
+    CHECK(reg.Detect("noext", "#!broken", {})->Name() == "Plain Text");
+    CHECK(reg.Detect("noext", "#!good", {})->Name() == "Good");
 }
