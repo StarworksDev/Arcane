@@ -26,6 +26,11 @@
 //                          whether it names the file at <path> in THIS
 //                          process (sentinel) or not (absent)
 //   --exit <n>             exit with code n (default 0 if never given)
+//   --record <path>        ONLY as argv[1]: every line below goes to <path>
+//                          (created/truncated) instead of stdout -- for a
+//                          DETACHED child (an opener launched with
+//                          CREATE_NEW_CONSOLE, ProgramLaunchTest) whose stdout
+//                          nobody reads. Not itself an ARG: line.
 //
 // wmain, not main: argv here is the real UTF-16 split CommandLineToArgvW
 // (and the CRT's own wmain startup) produces -- converting each entry to
@@ -142,10 +147,19 @@ int wmain(
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
 
+    FILE* out = stdout;
+    int first = 1;
+    if (argc > 2 && std::wstring(argv[1]) == L"--record")
+    {
+        if (::_wfopen_s(&out, argv[2], L"wb") != 0 || !out)
+            return 3;
+        first = 3;
+    }
+
     int exitCode = 0;
     int argIndex = 0;
 
-    for (int i = 1; i < argc; ++i)
+    for (int i = first; i < argc; ++i)
     {
         const std::wstring token = argv[i];
 
@@ -160,7 +174,7 @@ int wmain(
             const wchar_t* path = argv[++i];
 
             PrintLine(
-                stdout,
+                out,
                 std::string("HANDLE:") +
                     (ProbeHandleNamesFile(value, path) ? "sentinel" : "absent"));
         }
@@ -171,7 +185,7 @@ int wmain(
         else
         {
             PrintLine(
-                stdout,
+                out,
                 "ARG:" + std::to_string(argIndex) + ":" + ToUtf8(argv[i]));
             ++argIndex;
         }
@@ -179,7 +193,10 @@ int wmain(
 
     wchar_t cwd[MAX_PATH]{};
     ::GetCurrentDirectoryW(MAX_PATH, cwd);
-    PrintLine(stdout, std::string("CWD:") + ToUtf8(cwd));
+    PrintLine(out, std::string("CWD:") + ToUtf8(cwd));
+
+    if (out != stdout)
+        std::fclose(out);
 
     return exitCode;
 }
