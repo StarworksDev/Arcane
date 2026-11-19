@@ -1837,6 +1837,7 @@ project "ArcaneTests"
         -- smoke cases reach; every file compiles without windows.h outside
         -- #ifdef _WIN32. Later TE7 tasks append here.
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/OpenerId.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/CustomEditors.cpp",
         -- Assets -> Create -> C++ Class: ClassTemplates (name validation, the
         -- project-name -> namespace rule, the three rendered templates as
         -- strings) source-compiles into the test exe so the [editor] units
