@@ -24,7 +24,8 @@ namespace
     {
 #ifdef _WIN32
         const char* lad = std::getenv("LOCALAPPDATA");
-        REQUIRE(lad != nullptr);
+        if (lad == nullptr || *lad == '\0')   // no LOCALAPPDATA: the system temp stands in (Root() still proves it marker-free)
+            return fs::temp_directory_path() / "arcane-vcsprobe";
         return fs::path(lad) / "Temp" / "arcane-vcsprobe";
 #else
         return fs::temp_directory_path() / "arcane-vcsprobe";
@@ -64,6 +65,8 @@ TEST_CASE("vcs probe: git patterns follow gitignore placement rules", "[text-vcs
     CHECK(GitPatternMatches("Content/**", "Content/a/b.uasset"));
     CHECK(GitPatternMatches("hero?.psd", "hero1.psd"));
     CHECK(GitPatternMatches("hero[0-9].psd", "hero7.psd"));
+    CHECK_FALSE(GitPatternMatches("art/", "art"));                   // a directory pattern never matches a file
+    CHECK_FALSE(GitPatternMatches("art/", "art/hero.psd"));
 }
 
 TEST_CASE("vcs probe: Git LFS lockable patterns (git-lfs semantics)", "[text-vcs]")
@@ -113,6 +116,55 @@ TEST_CASE("vcs probe: each VCS is identified from a temp-directory fixture", "[t
         Put(r / ".git", "gitdir: D:/elsewhere/.git/worktrees/x\n");
         Put(r / "a.txt");
         CHECK(ProbeVcs(r / "a.txt", kNoP4).kind == VcsKind::Git);
+    }
+    SECTION("gitfile worktree shape: gitdir + commondir -> the common info/attributes lockable rule")
+    {
+        const fs::path r = Root("git-worktree");
+        fs::create_directories(r / "main.git" / "info");
+        Put(r / "main.git" / "info" / "attributes", "*.wav lockable\n");
+        Put(r / "main.git" / "worktrees" / "wt" / "commondir", "../..\n");
+        Put(r / "wt" / ".git", "gitdir: ../main.git/worktrees/wt\n");
+        Put(r / "wt" / "a.wav");
+        Put(r / "wt" / "a.txt");
+        CHECK(ProbeVcs(r / "wt" / "a.wav", kNoP4).kind == VcsKind::GitLfsLockable);
+        CHECK(ProbeVcs(r / "wt" / "a.txt", kNoP4).kind == VcsKind::Git);
+    }
+    SECTION("gitfile submodule shape: no commondir, the gitdir's own info/attributes")
+    {
+        const fs::path r = Root("git-submodule");
+        Put(r / "super" / ".git" / "modules" / "sub" / "info" / "attributes", "*.wav lockable\n");
+        Put(r / "super" / "sub" / ".git", "gitdir: ../.git/modules/sub\n");
+        Put(r / "super" / "sub" / "a.wav");
+        CHECK(ProbeVcs(r / "super" / "sub" / "a.wav", kNoP4).kind == VcsKind::GitLfsLockable);
+    }
+    SECTION("garbled, empty or dangling gitfile is plain Git, never an error")
+    {
+        const fs::path r = Root("git-garbled");
+        Put(r / "a" / ".git", "not a gitdir line\n");
+        Put(r / "a" / "f.wav");
+        CHECK(ProbeVcs(r / "a" / "f.wav", kNoP4).kind == VcsKind::Git);
+        Put(r / "b" / ".git", "");
+        Put(r / "b" / "f.wav");
+        CHECK(ProbeVcs(r / "b" / "f.wav", kNoP4).kind == VcsKind::Git);
+        Put(r / "c" / ".git", "gitdir: ../nowhere\n");
+        Put(r / "c" / "f.wav");
+        CHECK(ProbeVcs(r / "c" / "f.wav", kNoP4).kind == VcsKind::Git);
+    }
+    SECTION("same directory: lockable git beats Perforce, Unity beats Lore, !lockable is not set")
+    {
+        const fs::path r = Root("prec");
+        fs::create_directories(r / ".git");
+        Put(r / ".gitattributes", "*.psd lockable\n*.png -lockable\n");
+        Put(r / ".p4config");
+        Put(r / "a.psd");
+        Put(r / "a.png");
+        CHECK(ProbeVcs(r / "a.psd", kNoP4).kind == VcsKind::GitLfsLockable);
+        CHECK(ProbeVcs(r / "a.png", kNoP4).kind == VcsKind::Perforce);
+        const fs::path r2 = Root("prec-unity-lore");
+        Put(r2 / ".plastic" / "plastic.workspace");
+        fs::create_directories(r2 / ".lore");
+        Put(r2 / "a.txt");
+        CHECK(ProbeVcs(r2 / "a.txt", kNoP4).kind == VcsKind::UnityVcs);
     }
     SECTION("Perforce via .p4config, and via a custom P4CONFIG name")
     {

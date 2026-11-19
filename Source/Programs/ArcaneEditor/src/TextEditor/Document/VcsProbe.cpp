@@ -83,25 +83,72 @@ namespace Arcane::Editor
         bool IsDir(const fs::path& p) { std::error_code ec; return fs::is_directory(p, ec); }
         bool Exists(const fs::path& p) { std::error_code ec; return fs::exists(p, ec); }
 
-        // A directory named `name` (lowercase ASCII) in any ASCII case. NTFS
-        // lookups are case-insensitive already; a case-sensitive file system
-        // (R3-10: Linux, case-sensitive APFS) needs one listing of `dir`.
-        bool IsDirAnyCase(const fs::path& dir, std::string_view name)
+        // A Lore workspace marker: a directory named .lore or .urc in any
+        // ASCII case. NTFS lookups are case-insensitive already; a
+        // case-sensitive file system (R3-10: Linux, case-sensitive APFS) needs
+        // ONE listing of `dir` for both names.
+        bool HasLoreDir(const fs::path& dir)
         {
 #ifdef _WIN32
-            return IsDir(dir / name);
+            return IsDir(dir / ".lore") || IsDir(dir / ".urc");
 #else
-            if (IsDir(dir / name)) return true;
+            if (IsDir(dir / ".lore") || IsDir(dir / ".urc")) return true;
             std::error_code ec;
             for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
             {
                 const std::string n = it->path().filename().string();
-                if (n.size() == name.size() && it->is_directory(ec) &&
-                    std::equal(n.begin(), n.end(), name.begin(), [](char a, char b) { return Fold(a) == Fold(b); }))
-                    return true;
+                auto is = [&n](std::string_view name) {
+                    return n.size() == name.size() &&
+                           std::equal(n.begin(), n.end(), name.begin(), [](char a, char b) { return Fold(a) == Fold(b); });
+                };
+                if ((is(".lore") || is(".urc")) && it->is_directory(ec)) return true;
             }
             return false;
 #endif
+        }
+
+        // The gitdir a `.git` FILE points at ("gitdir: <path>", relative to the
+        // file's directory), or empty when the file is missing or garbled.
+        fs::path ResolveGitFile(const fs::path& gitFile)
+        {
+            std::istringstream in(ReadText(gitFile));
+            std::string line;
+            if (!std::getline(in, line)) return {};
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            constexpr std::string_view kPrefix = "gitdir:";
+            if (line.size() <= kPrefix.size() || line.compare(0, kPrefix.size(), kPrefix) != 0) return {};
+            std::size_t b = kPrefix.size();
+            while (b < line.size() && (line[b] == ' ' || line[b] == '\t')) ++b;
+            std::size_t e = line.size();
+            while (e > b && (line[e - 1] == ' ' || line[e - 1] == '\t')) --e;
+            if (b >= e) return {};
+            fs::path dir = fs::u8path(line.substr(b, e - b));
+            if (dir.is_relative()) dir = gitFile.parent_path() / dir;
+            std::error_code ec;
+            if (!fs::is_directory(dir, ec)) return {};
+            return dir;
+        }
+
+        // $GIT_DIR/info/attributes for a `.git` directory or file: a worktree's
+        // gitdir names the shared repository in its `commondir` file (relative
+        // to the gitdir), and info/attributes lives there.
+        fs::path InfoAttributesPath(const fs::path& git)
+        {
+            fs::path gitDir = git;
+            if (!IsDir(git)) gitDir = ResolveGitFile(git);
+            if (gitDir.empty()) return {};
+            fs::path common = gitDir;
+            if (const fs::path cd = gitDir / "commondir"; Exists(cd))
+            {
+                std::string t = ReadText(cd);
+                while (!t.empty() && (t.back() == '\n' || t.back() == '\r' || t.back() == ' ' || t.back() == '\t')) t.pop_back();
+                if (!t.empty())
+                {
+                    fs::path c = fs::u8path(t);
+                    common = c.is_relative() ? gitDir / c : c;
+                }
+            }
+            return common / "info" / "attributes";
         }
 
         std::string Rel(const fs::path& from, const fs::path& file)
@@ -114,7 +161,7 @@ namespace Arcane::Editor
     bool GitPatternMatches(std::string_view pattern, std::string_view relPath)
     {
         std::string_view pat = pattern;
-        if (pat.ends_with('/')) pat.remove_suffix(1);         // a directory pattern: gitattributes never matches files by it
+        if (pat.ends_with('/')) return false;                 // a directory pattern: gitattributes never matches files by it
         const bool anchored = pat.find('/') != std::string_view::npos;
         if (pat.starts_with('/')) pat.remove_prefix(1);
         if (anchored) return Glob(pat, relPath);
@@ -160,7 +207,15 @@ namespace Arcane::Editor
                 wchar_t buf[512]{};
                 DWORD bytes = sizeof(buf);
                 if (::RegGetValueW(root, sub, wideName, RRF_RT_REG_SZ, nullptr, buf, &bytes) == ERROR_SUCCESS && buf[0] != L'\0')
-                    return fs::path(buf).string();
+                {
+                    // explicit non-throwing wide -> UTF-8 (fs::path::string() is ANSI and may throw)
+                    const int n = ::WideCharToMultiByte(CP_UTF8, 0, buf, -1, nullptr, 0, nullptr, nullptr);
+                    if (n <= 1) continue;
+                    std::string out(static_cast<std::size_t>(n), '\0');
+                    ::WideCharToMultiByte(CP_UTF8, 0, buf, -1, out.data(), n, nullptr, nullptr);
+                    out.resize(static_cast<std::size_t>(n) - 1);
+                    return out;
+                }
             }
 #endif
             return std::nullopt;
@@ -192,14 +247,13 @@ namespace Arcane::Editor
                 for (const fs::path& d : walked)                   // every .gitattributes between file and root
                     if (const fs::path a = d / ".gitattributes"; Exists(a) && GitLfsLockable(ReadText(a), d, file))
                         lockable = true;
-                if (IsDir(git))
-                    if (const fs::path info = git / "info" / "attributes"; Exists(info) && GitLfsLockable(ReadText(info), dir, file))
-                        lockable = true;
+                if (const fs::path info = InfoAttributesPath(git); !info.empty() && Exists(info) && GitLfsLockable(ReadText(info), dir, file))
+                    lockable = true;
             }
             const bool p4 = (env.p4config && Exists(dir / *env.p4config)) || Exists(dir / ".p4config");
             const bool unity = IsDir(dir / ".plastic") &&
                                (Exists(dir / ".plastic" / "plastic.workspace") || Exists(dir / ".plastic" / "plastic.selector"));
-            const bool lore = IsDirAnyCase(dir, ".lore") || IsDirAnyCase(dir, ".urc");   // any ASCII case (Lore's get_repository_path)
+            const bool lore = HasLoreDir(dir);   // any ASCII case (Lore's get_repository_path)
             if (hasGit && lockable) return { VcsKind::GitLfsLockable, dir, ".gitattributes lockable" };
             if (p4)                 return { VcsKind::Perforce, dir, env.p4config.value_or(".p4config") };
             if (unity)              return { VcsKind::UnityVcs, dir, ".plastic" };
