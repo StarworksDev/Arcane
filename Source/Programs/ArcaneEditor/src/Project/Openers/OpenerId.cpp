@@ -183,6 +183,8 @@ namespace Arcane::Editor::Openers
         std::vector<OpenWithEntry> v = ParseOpenWith(text);
         const std::string k = NormaliseKey(key);
         const auto it = std::find_if(v.begin(), v.end(), [&](const OpenWithEntry& e) { return e.key == k; });
+        if (opener && opener->kind == OpenerKind::Custom && !IsValidCustomId(opener->custom))
+            return FormatOpenWith(v);   // a malformed custom id is refused: the map is returned unchanged
         if (!opener)
         {
             if (it != v.end())

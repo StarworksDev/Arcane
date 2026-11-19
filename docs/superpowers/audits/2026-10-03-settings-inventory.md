@@ -13,8 +13,8 @@
 |---|---|---|---|---|
 | Part 1: ArcaneCore and the vendored library configs | 92 | 101 | 28 | 1 |
 | Part 2: ArcaneClient, ArcaneRuntime, ArcaneServer, ArcaneCrashReporter | 151 | 104 | 32 | 0 |
-| Part 3: ArcaneEditor and ArcaneHub | 250 | 40 | 100 | 14 |
-| **Total** | **493** | **245** | **160** | **15** |
+| Part 3: ArcaneEditor and ArcaneHub | 252 | 40 | 100 | 14 |
+| **Total** | **495** | **245** | **160** | **15** |
 
 (SETTING rows were 82 / 126 / 207 = 415 at the freeze; the post-freeze amendments below split rows and add the names the sweeps registered.)
 
@@ -217,6 +217,7 @@ The freeze binds names, audiences, scopes and apply modes. These rows changed af
 | (none) | `render.upload.frameBudgetPercent` | percent of the upload ring slot one frame's first-use uploads may take, latched with render.uploadRingBytesPerFrame; a payload over the cap takes dedicated staging, at most one per frame (RenderBudgetSettings.hpp; Game Dev; Restart; 10..100; default 50) | 3D-readiness Plan C Task 5 fix round 1, 2026-11-06 |
 | (none) | `editor.text.syntaxMaxMB`, `editor.text.longLineMaxBytes`, `editor.text.tokenizeLineBudgetUs`, `editor.text.highlightFrameBudgetMs`, `editor.text.syncCatchUpLines`, `editor.text.syncCatchUpBudgetUs`, `editor.text.regexMatchLimit`, `editor.text.regexDepthLimit`, `editor.text.bracketScanMaxLines`, `editor.text.languageByExtension` | the text editor's syntax settings (text-editor spec s3.5, s4.1-s4.4, s4.6, s8; `bracketScanMaxLines` is a CANON s8 amendment), declared by `TextSettings` | text-editor plan TE3-3 |
 | (none) | `editor.text.searchCountSliceBytes` | the find worker's line-path Count slice budget in bytes (replaces the unmeasured row-count ARC_CONSTANT `kCountSliceRows`; the slice ends at the first row boundary at or past it); PROVISIONAL default | text-editor plan TE4-8 fix round 2 |
+| (none) | `editor.files.openWith`, `editor.files.customEditors` | who opens what (text-editor spec s5.6, D15), declared by `FileOpenerSettings`; the programs list is machine-wide Preferences only (plan rev 2 D-R6) | text-editor plan TE7-3 |
 
 Frozen names S6-45 registered in code (no inventory change): `editor.camera.floor` (S6-30 spelled it `speedFloor`), `editor.preview.light.colour` (was `.color`), `editor.shader.previewCheckerLight` / `previewCheckerSpriteScale` (were `editor.preview.checkerLight` / `checkerExtent`), `editor.graph.nodePreviewMinPx` / `dragSpeed` / `rangeDragSpeed` (were under `editor.shader.*`), `editor.mesh.primitiveRanges.*` (were `editor.mesh.subdivMax` ...; the minima are now settings too, each floored at ValidateMeshAsset's rule), and the rows no sweep had converted: `astra.snapshot.compression`, `editor.gizmo.color.*`, `editor.graph.const*Width` / `paramNameFieldWidth` / `passNameFieldWidth` / `swizzleFieldWidth`, `editor.shader.chainLayout.*`, `editor.shader.passThumbPx`, `editor.crash.initialSize` (a Vec2) / `textRows`, `editor.ui.toolbar.logoScale` / `brandScale`, `editor.viewport.grid.fadeInPx` / `fadeFullPx`.
 
@@ -1667,6 +1668,8 @@ Tunables inside the stores that are not already listed under the viewport and la
 | TextEditor/TextSettings.hpp | bracketScanMaxLines | 10000 lines (TE3-32 measures) | SETTING | editor.text.bracketScanMaxLines | TextSettings | Editor Dev | Pref-M | Live | 100..1000000 | N | bound on the bracket-pair search (spec s4.6; added to the s8 list by CANON D29 -- the search needs a bound) |
 | TextEditor/TextSettings.hpp | languageByExtension | "" | SETTING | editor.text.languageByExtension | TextSettings | Editor | Pref-M | Live | string | N | language picker memory (spec s4.1) |
 | TextEditor/TextSettings.hpp | searchCountSliceBytes | 1048576 bytes (PROVISIONAL: reasoned, not measured; Release 400 MB / 16 ms measurement deferred to TE6-19/20) | SETTING | editor.text.searchCountSliceBytes | TextSettings | Editor Dev | Pref-M | Live | 4096..268435456 | N | SearchWorker line-path Count slice; a pending Find / Replace All / Cursors waits at most one slice (spec s5.2; TE4-8 fix round 2) |
+| Settings/FileOpenerSettings.hpp | openWith | "source=visualStudio;text=arcaneText;asset=dedicated" (Windows; source=arcaneText elsewhere, rev 3) | SETTING | editor.files.openWith | FileOpenerSettings | Editor | Pref-P | Live | string | N | who opens what per extension / group, text editor spec s5.6 (D15); Hidden, edited on the Open With page; a Project/Plugin-rung value may name only the built-in openers (plan rev 2 D-R6) (TE7-3) |
+| Settings/FileOpenerSettings.hpp | customEditors | "[]" | SETTING | editor.files.customEditors | FileOpenerSettings | Editor | Pref-M | Live | string (JSON) | N | custom program openers {id, name, exe, args}, spec s5.6; Hidden + LaunchesProgram (settings S7-SEC: the registry refuses it from the EngineConfig / Plugin / Project / User rungs), edited on the Open With page; machine-wide only (plan rev 2 D-R6) (TE7-3) |
 
 ### Existing cvars (e)
 

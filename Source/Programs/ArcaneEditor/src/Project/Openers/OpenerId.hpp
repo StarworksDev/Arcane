@@ -87,6 +87,9 @@ namespace Arcane::Editor::Openers
     [[nodiscard]] std::string FormatOpenWith(std::span<const OpenWithEntry> entries);
     // `text` with `key` mapped to `opener` (replaced in place, else appended);
     // nullopt removes the key.
+    // A Custom opener whose id fails IsValidCustomId is refused (the map comes back
+    // unchanged). The result is re-formatted from ParseOpenWith, so malformed
+    // hand-written entries in `text` are dropped.
     [[nodiscard]] std::string SetOpenWith(std::string_view text, std::string_view key,
                                           const std::optional<OpenerId>& opener);
     // One message per entry ParseOpenWith skipped, in order.

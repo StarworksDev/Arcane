@@ -200,6 +200,8 @@ editor.console.wrap
 editor.crash.initialSize
 editor.crash.maxRows
 editor.crash.textRows
+editor.files.customEditors
+editor.files.openWith
 editor.gizmo.brighten
 editor.gizmo.color.centre
 editor.gizmo.color.hot

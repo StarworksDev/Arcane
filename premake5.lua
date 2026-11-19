@@ -1838,6 +1838,7 @@ project "ArcaneTests"
         -- #ifdef _WIN32. Later TE7 tasks append here.
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/OpenerId.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/CustomEditors.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/FileOpenerSettings.cpp",
         -- Assets -> Create -> C++ Class: ClassTemplates (name validation, the
         -- project-name -> namespace rule, the three rendered templates as
         -- strings) source-compiles into the test exe so the [editor] units
