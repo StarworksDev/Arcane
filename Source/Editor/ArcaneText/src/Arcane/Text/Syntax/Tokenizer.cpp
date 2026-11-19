@@ -13,6 +13,9 @@ namespace Arcane::Text
         ARC_CONSTANT("loop guard, not a tunable: consecutive zero-width steps (empty begin/end delimiters) after which the tokenizer force-advances one code point")
         constexpr std::uint32_t kNoProgressLimit = 16;
 
+        ARC_CONSTANT("check stride, not a tunable: tokenizer steps between clock reads for the per-line budget (the budget itself is editor.text.tokenizeLineBudgetUs)")
+        constexpr std::uint32_t kBudgetCheckStride = 16;
+
         constexpr std::size_t kUnsetGroup = std::numeric_limits<std::size_t>::max();
     }
 
@@ -30,10 +33,96 @@ namespace Arcane::Text
     LineTokens Tokenizer::TokenizeLine(std::string_view line, StateId start, const TokenizeOptions& options)
     {
         LineTokens out;
-        std::vector<StateFrame> stack = m_states.Frames(start);
-        Run(line, 0, stack, out, options);
-        out.endState = m_states.Intern(stack);
+        const bool capped = options.longLineMaxBytes != 0 && line.size() > options.longLineMaxBytes;
+        const std::string_view subject = capped ? line.substr(0, options.longLineMaxBytes) : line;
+        out.foldMarker = FoldMarkerOf(subject);
+        std::vector<StateFrame> stack = m_root.LineLocal() ? std::vector<StateFrame>{} : m_states.Frames(start);
+        m_disabled.clear();
+        m_noProgress = 0;
+        Finish(subject, line.size(), 0, stack, out, options);
         return out;
+    }
+
+    void Tokenizer::ResumeLine(std::string_view line, LineTokens& tokens, const TokenizeOptions& options)
+    {
+        if (!tokens.partial) return;
+        const bool capped = options.longLineMaxBytes != 0 && line.size() > options.longLineMaxBytes;
+        const std::string_view subject = capped ? line.substr(0, options.longLineMaxBytes) : line;
+        std::vector<StateFrame> stack = m_states.Frames(tokens.endState);
+        m_disabled = std::move(tokens.resume.disabled);   // a resumed line continues the unbudgeted line (D-R3)
+        m_noProgress = tokens.resume.noProgress;
+        tokens.resume = {};
+        Finish(subject, line.size(), tokens.resumeAt, stack, tokens, options);
+    }
+
+    void Tokenizer::Finish(std::string_view subject, std::size_t lineSize, std::size_t pos, std::vector<StateFrame>& stack,
+                           LineTokens& out, const TokenizeOptions& options)
+    {
+        const std::size_t stopped = Run(subject, pos, stack, out, options);
+        if (stopped < subject.size())
+        {
+            out.partial = true;
+            out.resumeAt = static_cast<std::uint32_t>(stopped);
+            out.endState = m_states.Intern(stack);
+            out.resume.disabled = m_disabled;
+            out.resume.noProgress = m_noProgress;
+            return;
+        }
+        out.partial = false;
+        out.resumeAt = 0;
+        out.resume = {};
+        if (lineSize > subject.size())
+        {
+            // The long-line cap (spec s3.5): the rest draws plain and the next
+            // line restarts from the root -- identically in every mode.
+            Emit(out, subject.size(), lineSize, 0, kRunNone);
+            out.capped = true;
+            out.endState = StateTable::kRoot;
+            return;
+        }
+        // Line-local (spec s4.1): whatever is still open is force-closed here.
+        out.endState = m_root.LineLocal() ? StateTable::kRoot : m_states.Intern(stack);
+    }
+
+    FoldMarker Tokenizer::FoldMarkerOf(std::string_view subject)
+    {
+        const GrammarRules& g = m_root.Rules();
+        if (g.FoldBegin() && m_scratch.Match(*g.FoldBegin(), subject, 0) == MatchStatus::Match) return FoldMarker::Begin;
+        if (g.FoldEnd() && m_scratch.Match(*g.FoldEnd(), subject, 0) == MatchStatus::Match) return FoldMarker::End;
+        return FoldMarker::None;
+    }
+
+    bool Tokenizer::Disabled(const Candidate& c) const noexcept
+    {
+        const auto kind = static_cast<std::uint8_t>(c.kind);
+        for (const DisabledRuleRef& d : m_disabled)
+            if (d.grammar == c.grammar && d.rule == c.rule && d.kind == kind) return true;
+        return false;
+    }
+
+    void Tokenizer::OnLimitHit(const Candidate& c, const TokenizeOptions& options)
+    {
+        m_disabled.push_back({ c.grammar, c.rule, static_cast<std::uint8_t>(c.kind) });
+        if (!options.problems) return;
+        const CompiledRule& r = RuleOf(c);
+        std::string_view which = "match";
+        switch (c.kind)
+        {
+            case Candidate::Kind::End:
+            case Candidate::Kind::BoundaryEnd: which = "end"; break;
+            case Candidate::Kind::Escape:      which = "escape"; break;
+            case Candidate::Kind::Rule:        which = r.kind == RuleDesc::Kind::Match ? "match" : "begin"; break;
+        }
+        options.problems->RegexLimitHit(*c.grammar, c.rule, which);
+    }
+
+    void CopyRowForTokenize(const Rope& rope, std::uint32_t row, std::uint32_t longLineMaxBytes, std::string& out)
+    {
+        out.clear();
+        const ByteOffset begin = rope.LineStart(row);
+        ByteOffset end = rope.LineEnd(row);
+        if (longLineMaxBytes != 0 && end - begin > longLineMaxBytes) end = begin + longLineMaxBytes + 1;
+        rope.CopyTo(ByteRange{ begin, end }, out);
     }
 
     const CompiledRule& Tokenizer::RuleOf(const StateFrame& f) const { return f.grammar->Rules().Rule(f.rule); }
@@ -172,18 +261,27 @@ namespace Arcane::Text
     std::size_t Tokenizer::Run(std::string_view subject, std::size_t pos, std::vector<StateFrame>& stack, LineTokens& out,
                                const TokenizeOptions& options)
     {
-        (void)options;   // TE3-11: budget, limit reports
+        const auto now = [&options] { return options.clock ? (*options.clock)() : SteadyNowUs(); };
+        const std::uint64_t t0 = options.lineBudgetUs ? now() : 0;
+        std::uint32_t steps = 0;
         BuildCandidates(stack);
-        std::uint32_t noProgress = 0;
         for (;;)
         {
+            if (options.lineBudgetUs && steps > 0 && steps % kBudgetCheckStride == 0 && now() - t0 >= options.lineBudgetUs)
+                return pos;   // partial: the caller records resumeAt = pos and the state here
+
             std::size_t best = m_candidates.size();
             std::size_t bestStart = std::numeric_limits<std::size_t>::max();
             for (std::size_t i = 0; i < m_candidates.size(); ++i)
             {
                 Slot& s = m_slots[i];
                 const Regex& re = RegexOf(m_candidates[i]);
-                if (!s.known || re.UsesStartAnchor() || (!s.none && s.start < pos))
+                if (!s.known && Disabled(m_candidates[i]))
+                {
+                    s.known = true;
+                    s.none = true;
+                }
+                if (!s.known || (re.UsesStartAnchor() && !Disabled(m_candidates[i])) || (!s.none && s.start < pos))
                 {
                     s.known = true;
                     const MatchStatus status = m_scratch.Match(re, subject, pos, FlagsOf(m_candidates[i], RuleOf(m_candidates[i])));
@@ -198,6 +296,7 @@ namespace Arcane::Text
                     else
                     {
                         s.none = true;   // NoMatch, LimitHit (skipped for the rest of the line) or Error
+                        if (status == MatchStatus::LimitHit) OnLimitHit(m_candidates[i], options);
                     }
                 }
                 if (!s.none && s.start < bestStart)
@@ -251,22 +350,23 @@ namespace Arcane::Text
                 }
             }
             pos = m_winner.end;
+            ++steps;
 
             if (pos == before)
             {
-                if (++noProgress > kNoProgressLimit)
+                if (++m_noProgress > kNoProgressLimit)
                 {
                     if (pos >= subject.size()) return subject.size();
                     const std::size_t step = Utf8Step(subject, pos);
                     const ScopeRef here = ContentScope(stack);
                     Emit(out, pos, pos + step, here.id, StackFlags(stack));
                     pos += step;
-                    noProgress = 0;
+                    m_noProgress = 0;
                 }
             }
             else
             {
-                noProgress = 0;
+                m_noProgress = 0;
             }
         }
     }

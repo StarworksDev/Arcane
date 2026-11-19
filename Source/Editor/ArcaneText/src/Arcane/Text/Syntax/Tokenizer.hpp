@@ -5,6 +5,7 @@
 // thread's MatchScratch; the grammar and the StateTable are shared.
 
 #include <Arcane/Modules/ArcaneTextApi.hpp>
+#include <Arcane/Text/Core/Rope.hpp>
 #include <Arcane/Text/Syntax/Grammar.hpp>
 #include <Arcane/Text/Syntax/Regex.hpp>
 #include <Arcane/Text/Syntax/StateTable.hpp>
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <functional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -47,6 +49,9 @@ namespace Arcane::Text
         // Tokenizes one line (no '\n') starting in `start`.
         [[nodiscard]] LineTokens TokenizeLine(std::string_view line, StateId start, const TokenizeOptions& options = {});
 
+        // Continues a partial line (tokens.partial) in place; a no-op otherwise.
+        void ResumeLine(std::string_view line, LineTokens& tokens, const TokenizeOptions& options = {});
+
     private:
         struct Candidate
         {
@@ -77,6 +82,11 @@ namespace Arcane::Text
         // (subject.size() when it reached the end).
         std::size_t Run(std::string_view subject, std::size_t pos, std::vector<StateFrame>& stack, LineTokens& out,
                         const TokenizeOptions& options);
+        void Finish(std::string_view subject, std::size_t lineSize, std::size_t pos, std::vector<StateFrame>& stack,
+                    LineTokens& out, const TokenizeOptions& options);
+        [[nodiscard]] FoldMarker FoldMarkerOf(std::string_view subject);
+        void OnLimitHit(const Candidate& c, const TokenizeOptions& options);
+        [[nodiscard]] bool Disabled(const Candidate& c) const noexcept;
         void BuildCandidates(const std::vector<StateFrame>& stack);
         [[nodiscard]] const CompiledRule& RuleOf(const StateFrame& f) const;
         [[nodiscard]] const CompiledRule& RuleOf(const Candidate& c) const;
@@ -95,5 +105,16 @@ namespace Arcane::Text
         std::vector<Slot> m_slots;
         Slot m_winner;
         std::vector<Segment> m_segments;
+
+        // The line's resumable state besides the region stack (spec s4.3, plan
+        // rev 2 D-R3): TokenizeLine clears both, ResumeLine loads them from
+        // tokens.resume, and a partial line saves them back there.
+        std::vector<DisabledRuleRef> m_disabled;   // limit-hit candidates (kind = Candidate::Kind), skipped until the line ends
+        std::uint32_t m_noProgress = 0;            // consecutive zero-width steps
     };
+
+    // Copies row `row` for tokenizing: the whole line, or its first
+    // longLineMaxBytes + 1 bytes when it is longer (the tokenizer only needs to
+    // know it IS longer; spec s3.5). Clears `out` first.
+    ARC_TEXT_API void CopyRowForTokenize(const Rope& rope, std::uint32_t row, std::uint32_t longLineMaxBytes, std::string& out);
 }
