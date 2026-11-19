@@ -1832,6 +1832,11 @@ project "ArcaneTests"
         -- text" path helper. Pure halves [editor]-tested; the ShellExecuteW half is
         -- compiled (CrashReportDocument.cpp above links it) but desk-verified.
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/OsShell.cpp",
+        -- Text editor TE7 (spec s5.6, D15): who opens what. The openers' pure
+        -- halves, plus the CreateProcessW / registry halves the [witness] and
+        -- smoke cases reach; every file compiles without windows.h outside
+        -- #ifdef _WIN32. Later TE7 tasks append here.
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/OpenerId.cpp",
         -- Assets -> Create -> C++ Class: ClassTemplates (name validation, the
         -- project-name -> namespace rule, the three rendered templates as
         -- strings) source-compiles into the test exe so the [editor] units
