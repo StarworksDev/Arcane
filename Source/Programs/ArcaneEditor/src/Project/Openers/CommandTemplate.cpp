@@ -2,6 +2,10 @@
 
 #include "Project/RuntimeLaunch.hpp"   // QuoteArg -- the one Win32 argv escaper
 
+#include <Arcane/Text/Core/Utf8.hpp>     // DecodeAt / Append -- the lossy POSIX conversions
+
+#include <algorithm>
+
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -14,13 +18,59 @@
 
 namespace Arcane::Editor::Openers
 {
+    namespace Detail
+    {
+        std::u32string Utf8ToUtf32Lossy(std::string_view utf8)
+        {
+            std::u32string out;
+            out.reserve(utf8.size());
+            for (std::size_t i = 0; i < utf8.size();)
+            {
+                const Arcane::Text::Utf8::Unit u = Arcane::Text::Utf8::DecodeAt(utf8, i);
+                out.push_back(u.valid ? u.cp : U'\uFFFD');
+                i += std::max<std::size_t>(1, u.length);   // an invalid byte is one unit
+            }
+            return out;
+        }
+
+        std::string Utf32ToUtf8Lossy(std::u32string_view utf32)
+        {
+            std::string out;
+            out.reserve(utf32.size());
+            for (const char32_t cp : utf32)
+            {
+                const bool scalar = cp <= 0x10FFFFu && (cp < 0xD800u || cp > 0xDFFFu);
+                Arcane::Text::Utf8::Append(out, scalar ? cp : U'\uFFFD');   // Append would write a surrogate as WTF-8
+            }
+            return out;
+        }
+    }
+
     namespace
     {
+        // The path's native string as the wide string a command line holds.
+        // Windows: the native wchar_t string itself (no conversion). POSIX:
+        // the native bytes through the lossy UTF-8 decode -- path::wstring()
+        // would throw filesystem_error on a name that is not UTF-8.
         std::wstring Native(const std::filesystem::path& p)
         {
+#ifdef _WIN32
             std::filesystem::path copy = p;
             copy.make_preferred();
-            return copy.wstring();
+            return copy.native();
+#else
+            return Utf8ToWide(p.native());
+#endif
+        }
+
+        // A path from UTF-8 with no std::filesystem conversion on POSIX.
+        std::filesystem::path PathFromUtf8(std::string_view utf8)
+        {
+#ifdef _WIN32
+            return std::filesystem::path(Utf8ToWide(utf8));
+#else
+            return std::filesystem::path(std::string(utf8));   // native bytes as given
+#endif
         }
     }
 
@@ -36,7 +86,12 @@ namespace Arcane::Editor::Openers
         ::MultiByteToWideChar(CP_UTF8, 0, utf8.data(), static_cast<int>(utf8.size()), out.data(), n);
         return out;
 #else
-        return std::filesystem::path(std::u8string(utf8.begin(), utf8.end())).wstring();
+        const std::u32string u32 = Detail::Utf8ToUtf32Lossy(utf8);
+        std::wstring out;
+        out.reserve(u32.size());
+        for (const char32_t cp : u32)
+            out.push_back(static_cast<wchar_t>(cp));   // wchar_t is UTF-32 here
+        return out;
 #endif
     }
 
@@ -52,14 +107,21 @@ namespace Arcane::Editor::Openers
         ::WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), n, nullptr, nullptr);
         return out;
 #else
-        const std::u8string u8 = std::filesystem::path(std::wstring(wide)).u8string();
-        return std::string(u8.begin(), u8.end());
+        std::u32string u32;
+        u32.reserve(wide.size());
+        for (const wchar_t wc : wide)
+            u32.push_back(static_cast<char32_t>(static_cast<std::uint32_t>(wc)));   // a negative wchar_t lands above U+10FFFF -> U+FFFD
+        return Detail::Utf32ToUtf8Lossy(u32);
 #endif
     }
 
     std::string PathUtf8(const std::filesystem::path& path)
     {
-        return WideToUtf8(path.wstring());
+#ifdef _WIN32
+        return WideToUtf8(path.native());   // an unpaired surrogate -> U+FFFD
+#else
+        return Detail::Utf32ToUtf8Lossy(Detail::Utf8ToUtf32Lossy(path.native()));   // bytes that are not UTF-8 -> U+FFFD
+#endif
     }
 
     std::vector<std::wstring> SplitCommandLine(std::wstring_view s)
@@ -130,6 +192,11 @@ namespace Arcane::Editor::Openers
     ExpandedArgs ExpandTemplate(std::string_view argsTemplate, const TemplateContext& c)
     {
         ExpandedArgs out;
+        const auto fail = [&out](std::string why) {
+            out.argv.clear();   // an error carries no argv
+            out.error = std::move(why);
+            return out;
+        };
         for (const std::wstring& token : SplitCommandLine(Utf8ToWide(argsTemplate)))
         {
             std::wstring arg;
@@ -144,10 +211,7 @@ namespace Arcane::Editor::Openers
                     continue;
                 }
                 if (ch == L'}')
-                {
-                    out.error = "unmatched '}' in the arguments (write }} for a literal brace)";
-                    return out;
-                }
+                    return fail("unmatched '}' in the arguments (write }} for a literal brace)");
                 if (ch != L'{')
                 {
                     arg.push_back(ch);
@@ -155,41 +219,33 @@ namespace Arcane::Editor::Openers
                 }
                 const std::size_t close = token.find(L'}', i + 1);
                 if (close == std::wstring::npos)
-                {
-                    out.error = "unclosed '{' in the arguments (write {{ for a literal brace)";
-                    return out;
-                }
+                    return fail("unclosed '{' in the arguments (write {{ for a literal brace)");
                 const std::wstring name = token.substr(i + 1, close - i - 1);
                 if (name == L"file")
+                {
+                    if (c.file.empty())
+                        return fail("{file} is used but there is no file");
                     arg += Native(c.file);
+                }
                 else if (name == L"line")
-                    arg += std::to_wstring(c.line);
+                    arg += std::to_wstring(std::max<std::uint32_t>(1, c.line));     // 1-based: 0 reads as 1
                 else if (name == L"col")
-                    arg += std::to_wstring(c.column);
+                    arg += std::to_wstring(std::max<std::uint32_t>(1, c.column));
                 else if (name == L"project")
                 {
                     if (c.project.empty())
-                    {
-                        out.error = "{project} is used but no project is open";
-                        return out;
-                    }
+                        return fail("{project} is used but no project is open");
                     arg += Native(c.project);
                 }
                 else if (name == L"solution")
                 {
                     if (c.solution.empty())
-                    {
-                        out.error = "{solution} is used but the project has no solution (.slnx) yet";
-                        return out;
-                    }
+                        return fail("{solution} is used but the project has no solution (.slnx) yet");
                     arg += Native(c.solution);
                 }
                 else
-                {
-                    out.error = "unknown placeholder {" + WideToUtf8(name) +
-                                "} (use {file}, {line}, {col}, {project} or {solution})";
-                    return out;
-                }
+                    return fail("unknown placeholder {" + WideToUtf8(name) +
+                                "} (use {file}, {line}, {col}, {project} or {solution})");
                 i = close;
             }
             out.argv.push_back(std::move(arg));
@@ -213,6 +269,6 @@ namespace Arcane::Editor::Openers
         const ExpandedArgs args = ExpandTemplate(EffectiveArgs(editor), context);
         if (!args.Ok())
             return "error: " + args.error;
-        return WideToUtf8(BuildCommandLine(std::filesystem::path(Utf8ToWide(editor.exe)), args.argv));
+        return WideToUtf8(BuildCommandLine(PathFromUtf8(editor.exe), args.argv));
     }
 }

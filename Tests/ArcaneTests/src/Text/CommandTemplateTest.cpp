@@ -7,6 +7,7 @@
 
 #include "Project/Openers/CommandTemplate.hpp"
 
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -35,6 +36,9 @@ TEST_CASE("SplitCommandLine: CommandLineToArgvW's rules for the arguments", "[te
     CHECK(SplitCommandLine(LR"("a\\" b)") == V{ LR"(a\)", L"b" });
     CHECK(SplitCommandLine(LR"("a""b c")") == V{ LR"(a"b)", L"c" });   // "" inside quotes: a literal quote that ends the quoted run
     CHECK(SplitCommandLine(LR"(""")") == V{ LR"(")" });
+    // An odd backslash run inside quotes: n/2 backslashes and a literal quote; the quoted run goes on.
+    CHECK(SplitCommandLine(LR"("a\"b c" d)") == V{ LR"(a"b c)", L"d" });
+    CHECK(SplitCommandLine(LR"("a\\\"b c" d)") == V{ LR"(a\"b c)", L"d" });
 }
 
 TEST_CASE("ExpandTemplate: placeholders expand inside arguments; quoting is per argument", "[text-openers]")
@@ -65,6 +69,32 @@ TEST_CASE("ExpandTemplate: errors name the problem", "[text-openers]")
     CHECK(ExpandTemplate("{project}", c).error == "{project} is used but no project is open");
     CHECK(ExpandTemplate("{solution}", c).error == "{solution} is used but the project has no solution (.slnx) yet");
     CHECK(ExpandTemplate("\"{file}\"", c).Ok());
+
+    // An error carries no argv, even when arguments before the failing one expanded.
+    const ExpandedArgs bad = ExpandTemplate("-a -b {project}", c);
+    CHECK_FALSE(bad.Ok());
+    CHECK(bad.argv.empty());
+    CHECK(ExpandTemplate("-a {nope}", c).argv.empty());
+    CHECK(ExpandTemplate("-a x}", c).argv.empty());
+
+    // No file is an error like no project; a template without {file} still expands.
+    c.file.clear();
+    const ExpandedArgs noFile = ExpandTemplate("-n \"{file}\"", c);
+    CHECK(noFile.error == "{file} is used but there is no file");
+    CHECK(noFile.argv.empty());
+    CHECK(ExpandTemplate("-n {line}", c).argv == V{ L"-n", L"1" });
+}
+
+TEST_CASE("ExpandTemplate: {line} and {col} are 1-based (the default 1/1; 0 reads as 1)", "[text-openers]")
+{
+    TemplateContext c;
+    c.file = L"a.txt";
+    CHECK(ExpandTemplate("{line}:{col}", c).argv == V{ L"1:1" });   // the defaults
+    c.line = 0;
+    c.column = 0;
+    CHECK(ExpandTemplate("{line}:{col}", c).argv == V{ L"1:1" });
+    c.line = 7;
+    CHECK(ExpandTemplate("{line}:{col}", c).argv == V{ L"7:1" });
 }
 
 TEST_CASE("PreviewCommandLine: the exact command line, or the template error", "[text-openers]")
@@ -88,6 +118,58 @@ TEST_CASE("Utf8ToWide / WideToUtf8 round-trip non-ASCII paths", "[text-openers]"
     const std::string utf8 = "D:\\caf\xC3\xA9\\\xE6\x97\xA5\xE6\x9C\xAC.lua";
     CHECK(WideToUtf8(Utf8ToWide(utf8)) == utf8);
     CHECK(Utf8ToWide(utf8) == L"D:\\caf\u00E9\\\u65E5\u672C.lua");
+}
+
+TEST_CASE("Bytes that are not UTF-8 become U+FFFD, never an exception (R3-14)", "[text-openers]")
+{
+    const std::wstring fffd2(2, static_cast<wchar_t>(0xFFFD));
+    const std::string fffdUtf8 = "\xEF\xBF\xBD";
+
+    // Utf8ToWide / WideToUtf8: one U+FFFD per invalid byte.
+    CHECK(Utf8ToWide("\xFF\xFE") == fffd2);
+    CHECK(WideToUtf8(Utf8ToWide("a\xFF\xFE" "b")) == "a" + fffdUtf8 + fffdUtf8 + "b");
+
+    // PathUtf8 on a path built from those bytes, and on a native name that is
+    // not UTF-8 at all: raw bytes on POSIX (a legal Linux name), an unpaired
+    // surrogate on Windows (a legal NTFS name).
+    CHECK(PathUtf8(std::filesystem::path(Utf8ToWide("a\xFF\xFE" "b"))) == "a" + fffdUtf8 + fffdUtf8 + "b");
+#ifdef _WIN32
+    const std::filesystem::path native(std::wstring{ L'a', static_cast<wchar_t>(0xD800), L'b' });
+    const std::wstring nativeWide = native.native();   // Windows: {file} passes the native name through untouched
+    const std::string nativeUtf8 = "a" + fffdUtf8 + "b";
+#else
+    const std::filesystem::path native(std::string("a\xFF\xFE" "b"));
+    const std::wstring nativeWide = L"a" + fffd2 + L"b";
+    const std::string nativeUtf8 = "a" + fffdUtf8 + fffdUtf8 + "b";
+#endif
+    CHECK(PathUtf8(native) == nativeUtf8);
+
+    // ExpandTemplate: bad bytes in the template and in {file} expand to a value.
+    TemplateContext c;
+    c.file = native;
+    const ExpandedArgs a = ExpandTemplate("\xFF\xFE{line} {file}", c);
+    REQUIRE(a.Ok());
+    CHECK(a.argv == V{ fffd2 + L"1", nativeWide });
+}
+
+TEST_CASE("The POSIX conversions: lossy UTF-8 <-> UTF-32 (run on every platform)", "[text-openers]")
+{
+    using Detail::Utf32ToUtf8Lossy;
+    using Detail::Utf8ToUtf32Lossy;
+    const std::u32string fffd(1, U'\uFFFD');
+    CHECK(Utf8ToUtf32Lossy("") == U"");
+    CHECK(Utf8ToUtf32Lossy("caf\xC3\xA9 \xE6\x97\xA5 \xF0\x9F\x98\x80") == U"caf\u00E9 \u65E5 \U0001F600");
+    CHECK(Utf8ToUtf32Lossy("\xFF\xFE") == fffd + fffd);
+    CHECK(Utf8ToUtf32Lossy("\xC0\xAF") == fffd + fffd);                 // an overlong '/'
+    CHECK(Utf8ToUtf32Lossy("\xED\xA0\x80") == fffd + fffd + fffd);     // an encoded surrogate
+    CHECK(Utf8ToUtf32Lossy("\xF4\x90\x80\x80") == fffd + fffd + fffd + fffd);   // above U+10FFFF
+    CHECK(Utf8ToUtf32Lossy("x\xE6\x97") == U"x" + fffd + fffd);          // truncated at the end
+
+    const std::string fffdUtf8 = "\xEF\xBF\xBD";
+    CHECK(Utf32ToUtf8Lossy(U"caf\u00E9 \U0001F600") == "caf\xC3\xA9 \xF0\x9F\x98\x80");
+    CHECK(Utf32ToUtf8Lossy(std::u32string{ U'a', char32_t(0xD800), char32_t(0xDFFF), U'b' }) == "a" + fffdUtf8 + fffdUtf8 + "b");
+    CHECK(Utf32ToUtf8Lossy(std::u32string{ char32_t(0x110000), char32_t(0xFFFFFFFFu) }) == fffdUtf8 + fffdUtf8);
+    CHECK(Utf32ToUtf8Lossy(std::u32string{ char32_t(0x10FFFF) }) == "\xF4\x8F\xBF\xBF");
 }
 
 #ifdef _WIN32

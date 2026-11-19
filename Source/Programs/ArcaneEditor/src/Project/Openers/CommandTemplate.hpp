@@ -23,16 +23,16 @@ namespace Arcane::Editor::Openers
 {
     struct TemplateContext
     {
-        std::filesystem::path file;
-        std::uint32_t line = 1;           // 1-based
-        std::uint32_t column = 1;         // 1-based, in characters
+        std::filesystem::path file;       // empty = no file: {file} is then an error
+        std::uint32_t line = 1;           // 1-based; 0 expands as 1
+        std::uint32_t column = 1;         // 1-based, in characters; 0 expands as 1
         std::filesystem::path project;    // the project root; empty = no project open
         std::filesystem::path solution;   // the project's .slnx; empty = none generated yet
     };
 
     struct ExpandedArgs
     {
-        std::vector<std::wstring> argv;   // the arguments, without the program
+        std::vector<std::wstring> argv;   // the arguments, without the program; empty on error
         std::string error;                // empty = expanded
         [[nodiscard]] bool Ok() const noexcept { return error.empty(); }
     };
@@ -49,7 +49,20 @@ namespace Arcane::Editor::Openers
     // UTF-8 -- the Open With page's live preview; "error: <why>" when it does not expand.
     [[nodiscard]] std::string PreviewCommandLine(const CustomEditor& editor, const TemplateContext& context);
 
+    // None of these throws (R3-14). Invalid UTF-8 bytes, unpaired surrogates
+    // and values above U+10FFFF become U+FFFD; no std::filesystem conversion
+    // is involved (on POSIX a file name may hold any bytes).
     [[nodiscard]] std::wstring Utf8ToWide(std::string_view utf8);
     [[nodiscard]] std::string WideToUtf8(std::wstring_view wide);
-    [[nodiscard]] std::string PathUtf8(const std::filesystem::path& path);   // never throws on a non-ASCII path
+    [[nodiscard]] std::string PathUtf8(const std::filesystem::path& path);
+
+    namespace Detail
+    {
+        // The POSIX halves of Utf8ToWide / WideToUtf8 (wchar_t is UTF-32
+        // there). Compiled on every platform so the Windows desk tests them
+        // too. One U+FFFD per invalid byte (Text::Utf8::DecodeAt's units);
+        // a surrogate or a value above U+10FFFF encodes as U+FFFD.
+        [[nodiscard]] std::u32string Utf8ToUtf32Lossy(std::string_view utf8);
+        [[nodiscard]] std::string Utf32ToUtf8Lossy(std::u32string_view utf32);
+    }
 }
