@@ -94,7 +94,8 @@ namespace Arcane::Text
         void CancelAll();
         bool WaitIdle(std::chrono::milliseconds timeout);   // tests and shutdown paths
 
-        // Tests only: the line-path Count slice budget in bytes (0 = each job's limits.countSliceBytes) and
+        // Tests only: the line-path Count slice budget in bytes (0 = each job's limits.countSliceBytes, whose
+        // 0 means kDefaultCountSliceBytes) and
         // a callback the worker thread runs between slices, with no lock held (it may Submit). A slice
         // ends at the first row boundary at or past the budget, at least one row (a longer row is a
         // slice of its own). A line-path Count (and top-up) parks

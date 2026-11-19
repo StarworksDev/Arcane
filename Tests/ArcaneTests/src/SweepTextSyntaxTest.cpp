@@ -93,5 +93,13 @@ TEST_CASE("sweep: editor.text.searchCountSliceBytes is a provisional Dev byte bu
         const auto e = CVarRegistry::Get().Explain("editor.text.searchCountSliceBytes");
         REQUIRE(e.has_value());
         CHECK(HasFlag(e->flags, CVarFlags::Dev));
+        const auto meta = CVarRegistry::Get().Metadata(CVarRegistry::Get().Find("editor.text.searchCountSliceBytes"));
+        REQUIRE(meta.has_value());
+        REQUIRE(meta->min.has_value());
+        REQUIRE(meta->max.has_value());
+        CHECK(meta->min->AsUInt32() == 4096u);
+        CHECK(meta->max->AsUInt32() == 268435456u);
+        CHECK(meta->min->AsUInt32() <= s.searchCountSliceBytes);
+        CHECK(s.searchCountSliceBytes <= meta->max->AsUInt32());
     }
 }

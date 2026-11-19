@@ -474,3 +474,31 @@ TEST_CASE("SearchWorker: a long-line document slices one row at a time and count
     CHECK(second->bucketCounts == expected->bucketCounts);
     CHECK(slices.load() == 5);                                 // 6 rows, 6 slices, 5 gaps
 }
+
+// Fix round 2b: a job whose limits carry countSliceBytes = 0 (nothing mapped the setting yet) slices at
+// kDefaultCountSliceBytes, not one row at a time: a document under 1 MiB counts in one slice.
+TEST_CASE("SearchWorker: countSliceBytes 0 falls back to the setting's default", "[text-search]")
+{
+    const RopeSnapshot s{ Rope::FromUtf8(Needles(500)), 6 };     // ~8 KB, well under 1 MiB
+    CHECK(SearchLimits{}.countSliceBytes == kDefaultCountSliceBytes);   // the struct's own default
+    SearchJob count = Job(SearchJobKind::Count, s, Q("needle"));
+    count.limits.countSliceBytes = 0;                                 // a caller that zeroed it
+    REQUIRE(s.rope.Size() < kDefaultCountSliceBytes);
+
+    SearchWorker reference;
+    reference.SetSliceHookForTests(std::uint64_t(1) << 40, {});
+    reference.Submit(count);
+    const auto expected = Settle(reference);
+    REQUIRE(expected.has_value());
+
+    SearchWorker worker;
+    std::atomic<int> slices{ 0 };
+    worker.SetSliceHookForTests(0, [&] { slices.fetch_add(1); });   // 0 = the job's limits -> the default
+    worker.Submit(count);
+    const auto r = Settle(worker);
+    REQUIRE(r.has_value());
+    CHECK(r->status == SearchStatus::Complete);
+    CHECK(r->total == expected->total);
+    CHECK(r->total == 500);
+    CHECK(slices.load() == 0);                                     // one slice
+}

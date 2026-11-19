@@ -11,6 +11,7 @@
 // Matches are byte ranges of ONE snapshot and are never anchors (spec s3.2):
 // callers recompute them for the next version.
 
+#include <Arcane/Core/Constant.hpp>
 #include <Arcane/Modules/ArcaneTextApi.hpp>
 #include <Arcane/Text/Core/Rope.hpp>
 #include <Arcane/Text/Syntax/Regex.hpp>
@@ -59,14 +60,20 @@ namespace Arcane::Text
         EngineError,            // the regex engine failed (out of memory): not the pattern's fault
     };
 
+    // editor.text.searchCountSliceBytes' default, spelled once: TextSettings' default is written from it,
+    // and SearchWorker falls back to it when a job's limits carry 0 (TE4-8 fix round 2b).
+    ARC_CONSTANT("a change would be a bug: the one spelling of editor.text.searchCountSliceBytes' default (provisional; TE6-19/20 measure it)")
+    inline constexpr std::uint64_t kDefaultCountSliceBytes = 1048576;
+
     struct SearchLimits
     {
         RegexLimits   regex{};                // editor.text.regexMatchLimit / regexDepthLimit
         std::uint64_t lineWindowBytes = 0;    // editor.text.longLineMaxBytes; 0 = never window
         std::uint64_t multilineMaxBytes = 0;  // editor.text.multilineSearchMaxMB, in bytes
         std::uint64_t maxMatches = 0;         // a caller's cap for Search(); 0 = none
-        std::uint64_t countSliceBytes = 0;    // editor.text.searchCountSliceBytes: SearchWorker's line-path Count
-                                              // slice; ends at the first row boundary at or past it; 0 = one row
+        std::uint64_t countSliceBytes = kDefaultCountSliceBytes;   // editor.text.searchCountSliceBytes: SearchWorker's
+                                              // line-path Count slice; ends at the first row boundary at or past it
+                                              // (at least one row); 0 also means kDefaultCountSliceBytes
     };
 
     struct SearchHit

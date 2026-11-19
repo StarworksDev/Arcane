@@ -30,10 +30,11 @@ namespace Arcane::Text
         // The last row of the slice starting at `first`: the first row boundary at or past `sliceBytes`
         // bytes (the row's line break included), never past `lastRow`, and always at least one row -- so a row
         // longer than the budget is a slice of its own (TE4-8 fix round 2: a byte budget, not a row
-        // count, bounds how long a pending Find waits behind a Count on long-line files).
+        // count, bounds how long a pending Find waits behind a Count on long-line files). 0 = the
+        // setting's default (kDefaultCountSliceBytes): limits nobody filled in never degrade to row slices.
         std::uint32_t SliceLastRow(const Rope& rope, std::uint32_t first, std::uint32_t lastRow, std::uint64_t sliceBytes)
         {
-            if (sliceBytes == 0) return first;
+            if (sliceBytes == 0) sliceBytes = kDefaultCountSliceBytes;
             const ByteOffset start = rope.LineStart(first);
             if (sliceBytes >= rope.Size() - start) return lastRow;                 // the rest fits (no overflow)
             return std::clamp(rope.OffsetToPoint(start + sliceBytes - 1).row, first, lastRow);   // the budget's last byte's row
@@ -234,7 +235,7 @@ namespace Arcane::Text
         std::uint64_t nextTicket = 1;
         bool busy = false;
         bool stop = false;                               // set by the ServiceThread's wake callback, under `mutex`
-        std::uint64_t sliceBytesForTests = 0;            // SetSliceHookForTests; 0 = the job's limits.countSliceBytes
+        std::uint64_t sliceBytesForTests = 0;            // SetSliceHookForTests; 0 = the job's limits.countSliceBytes (0 there = the default)
         std::function<void()> betweenSlices;             // tests only
         // docs/onboarding.md: no ad-hoc std::thread. A count of a 400 MB log runs for seconds, so it
         // must not occupy a JobSystem worker (ServiceThread.hpp: JobSystem workers never block); the

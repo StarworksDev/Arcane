@@ -171,6 +171,10 @@ namespace Arcane::Editor
 
     ARC_SETTINGS(TextSettings);
 
+    // The shared default sits inside the reflected Range of editor.text.searchCountSliceBytes above.
+    static_assert(Text::kDefaultCountSliceBytes >= 4096u && Text::kDefaultCountSliceBytes <= 268435456u,
+                  "kDefaultCountSliceBytes must lie in editor.text.searchCountSliceBytes' Range");
+
     Arcane::Text::SyntaxLimits ToSyntaxLimits(const TextSettings& s)
     {
         Arcane::Text::SyntaxLimits l;
