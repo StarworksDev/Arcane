@@ -27,6 +27,23 @@ namespace Arcane::Text
         return m_results.empty();
     }
 
+    namespace
+    {
+        // The worker's sink: collects into the result on the worker's own thread (TE3-15 review, Important 1).
+        class CollectProblems final : public ISyntaxProblemSink
+        {
+        public:
+            explicit CollectProblems(std::vector<SyntaxProblem>& out) : m_out(out) {}
+            void RegexLimitHit(const CompiledGrammar& grammar, std::uint32_t ruleIndex, std::string_view which) override
+            {
+                m_out.push_back(SyntaxProblem{ &grammar, ruleIndex, std::string(which) });
+            }
+
+        private:
+            std::vector<SyntaxProblem>& m_out;
+        };
+    }
+
     HighlightResult RunHighlightJob(const HighlightJob& job, MatchScratch& scratch, const std::function<std::uint64_t()>& clock)
     {
         scratch.SetLimits(job.limits.regex);
@@ -45,7 +62,8 @@ namespace Arcane::Text
         opt.longLineMaxBytes = job.limits.longLineMaxBytes;
         opt.lineBudgetUs = job.limits.tokenizeLineBudgetUs;
         opt.clock = clock ? &clock : nullptr;
-        opt.problems = job.problems;
+        CollectProblems problems(out.problems);
+        opt.problems = &problems;
         const auto now = [&clock] { return clock ? clock() : SteadyNowUs(); };
         const std::uint64_t t0 = now();
         const auto overBudget = [&] { return job.limits.highlightFrameBudgetUs != 0 && now() - t0 >= job.limits.highlightFrameBudgetUs; };
@@ -84,7 +102,7 @@ namespace Arcane::Text
         return out;
     }
 
-    ThreadedHighlightExecutor::ThreadedHighlightExecutor()
+    ThreadedHighlightExecutor::ThreadedHighlightExecutor(std::function<std::uint64_t()> clock) : m_clock(std::move(clock))
     {
         // The house thread for long-lived blocking work (Arcane/Base/ServiceThread.hpp):
         // `main` is the whole loop; `wake` runs from RequestStop BEFORE the join and
@@ -130,7 +148,7 @@ namespace Arcane::Text
     void ThreadedHighlightExecutor::Loop()
     {
         MatchScratch scratch{ RegexLimits{} };   // this thread's PCRE2 state; nothing mutable is shared (s4.2)
-        const std::function<std::uint64_t()> clock;
+        const std::function<std::uint64_t()>& clock = m_clock;
         for (;;)
         {
             HighlightJob job;
@@ -150,6 +168,12 @@ namespace Arcane::Text
             }
             m_idle.notify_all();
         }
+    }
+
+    void ManualHighlightExecutor::Submit(HighlightJob job)
+    {
+        if (job.urgent) m_jobs.push_front(std::move(job));
+        else m_jobs.push_back(std::move(job));
     }
 
     bool ManualHighlightExecutor::RunNext()

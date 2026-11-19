@@ -9,6 +9,7 @@
 #include <Arcane/Text/Core/TextBuffer.hpp>
 #include <Arcane/Text/Syntax/GapVector.hpp>
 #include <Arcane/Text/Syntax/Grammar.hpp>
+#include <Arcane/Text/Syntax/HighlightWorker.hpp>
 #include <Arcane/Text/Syntax/StateTable.hpp>
 #include <Arcane/Text/Syntax/SyntaxLimits.hpp>
 #include <Arcane/Text/Syntax/SyntaxTypes.hpp>
@@ -66,8 +67,6 @@ namespace Arcane::Text
         std::uint64_t resets = 0;
     };
 
-    class IHighlightExecutor;   // HighlightWorker.hpp (TE3-15)
-
     class ARC_TEXT_API HighlightCache
     {
     public:
@@ -75,7 +74,8 @@ namespace Arcane::Text
         {
             MatchScratch* uiScratch = nullptr;              // the UI thread's PCRE2 state (required, spec s4.2)
             IHighlightExecutor* executor = nullptr;         // the worker (TE3-16); nullptr = UI catch-up only
-            ISyntaxProblemSink* problems = nullptr;         // regex-limit reports
+            ISyntaxProblemSink* problems = nullptr;         // regex-limit reports; called on the UI thread only (the worker's
+                                                            // reports are forwarded when its result is applied)
             std::function<std::uint64_t()> clock;           // microseconds; empty = SteadyNowUs
         };
 
@@ -127,6 +127,9 @@ namespace Arcane::Text
         void ApplyEdit(const EditLogEntry& e);
         void ApplyEditLocal(const EditLogEntry& e);
         void ResolveFree();
+        void DrainResults();
+        void ApplyResult(HighlightResult& result);
+        void Schedule();
         StepResult Step(std::uint32_t budgetUs);
         const LineTokens* LocalLine(std::uint32_t row);
         void EvictLocal();
@@ -160,5 +163,9 @@ namespace Arcane::Text
         std::uint64_t m_contentGeneration = 0;
         HighlightStats m_stats;
         std::string m_line;
+        std::shared_ptr<HighlightResultQueue> m_results = std::make_shared<HighlightResultQueue>();
+        bool m_inFlight = false;          // one job per cache; Reset() keeps it (the old epoch's job holds the slot)
+        std::uint64_t m_ticket = 0;
+        std::uint32_t m_lastJobRows = 0;
     };
 }

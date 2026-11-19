@@ -146,8 +146,134 @@ namespace Arcane::Text
             m_mode = mode;
             Reset();
         }
-        if (m_mode == Mode::Stateful) ResolveFree();
-        else if (m_mode == Mode::LineLocal) EvictLocal();
+        DrainResults();
+        if (m_mode == Mode::Stateful)
+        {
+            ResolveFree();
+            Schedule();
+        }
+        else if (m_mode == Mode::LineLocal)
+        {
+            EvictLocal();
+        }
+    }
+
+    void HighlightCache::DrainResults()
+    {
+        for (HighlightResult& r : m_results->TakeAll())
+        {
+            if (r.ticket == m_ticket) m_inFlight = false;
+            ApplyResult(r);
+        }
+    }
+
+    void HighlightCache::ApplyResult(HighlightResult& result)
+    {
+        // Never apply a result of another epoch or grammar (spec s4.4, carry TE3-15): its StateIds index
+        // another session's StateTable. The epoch alone decides it (every SetGrammar/SetLimits/gap reset
+        // bumps it); the grammar and table identity checks keep the rule even if that ever changes.
+        if (m_mode != Mode::Stateful || !m_grammar || result.epoch != m_epoch || result.grammar != m_grammar ||
+            result.states != m_states || result.grammarVersion != m_grammar->grammarVersion() ||
+            result.version > m_syncedVersion)
+        {
+            ++m_stats.resultsDiscarded;   // another session, another grammar: its StateIds mean nothing here
+            return;
+        }
+        // The worker never calls a sink (TE3-15 review, Important 1): its reports are forwarded here, on
+        // the UI thread, for a result of the cache's own grammar and session.
+        if (m_services.problems)
+        {
+            for (const SyntaxProblem& p : result.problems)
+                m_services.problems->RegexLimitHit(*p.grammar, p.ruleIndex, p.which);
+        }
+        std::span<const EditLogEntry> edits;
+        if (result.version < m_syncedVersion)
+        {
+            edits = m_text.EditsSince(result.version);
+            if (!m_text.EditLogCovers(result.version) || edits.empty() || edits.front().version != result.version + 1)
+            {
+                ++m_stats.resultsDiscarded;   // the log no longer reaches back to the result's version
+                return;
+            }
+        }
+        if (!result.rows.empty()) m_lastJobRows = static_cast<std::uint32_t>(result.rows.size());
+        std::optional<std::uint32_t> last;   // last stored row of the current contiguous block
+        const auto closeBlock = [&] {
+            if (last && *last + 1 < m_rows.size()) AddCheckpoint(*last + 1);   // the row after a block is verified against it
+            last.reset();
+        };
+        std::uint64_t stored = 0;
+        for (std::size_t i = 0; i < result.rows.size(); ++i)
+        {
+            const std::optional<std::uint32_t> mapped = MapRowForward(result.firstRow + static_cast<std::uint32_t>(i), edits);
+            if (!mapped || *mapped >= m_rows.size() || *mapped < Frontier())
+            {
+                closeBlock();   // edited since (re-tokenized by the frontier work), gone, or already ready
+                continue;
+            }
+            const std::uint32_t row = *mapped;
+            HighlightRowResult& src = result.rows[i];
+            HighlightRow& dst = m_rows[row];
+            if (src.tokens.partial && dst.hasTokens && dst.tokens.partial && dst.startState == src.startState &&
+                dst.tokens.resumeAt >= src.tokens.resumeAt)
+            {
+                closeBlock();   // the cache already holds this partial row at least as far along (it keeps its checkpoint)
+                continue;
+            }
+            if (!last || row != *last + 1)
+            {
+                closeBlock();
+                AddCheckpoint(row);   // a block's first row is verified against the row above it
+            }
+            dst.hasTokens = true;
+            dst.startState = src.startState;
+            dst.tokens = std::move(src.tokens);
+            last = row;
+            ++stored;
+            if (dst.tokens.partial)
+            {
+                AddCheckpoint(row);   // a partial row is never ready: the frontier stops AT it until it completes (D-R3)
+                closeBlock();         // and anything after it starts a new block
+            }
+        }
+        closeBlock();
+        ++m_stats.resultsApplied;
+        m_stats.rowsFromWorker += stored;
+        if (stored) ++m_contentGeneration;
+        ResolveFree();
+    }
+
+    void HighlightCache::Schedule()
+    {
+        if (!m_services.executor || m_inFlight || !m_grammar) return;
+        const auto rows = static_cast<std::uint32_t>(m_rows.size());
+        const std::uint32_t visible = m_lastVisible - m_firstVisible + 1;
+        const auto target = static_cast<std::uint32_t>(std::min<std::uint64_t>(rows, static_cast<std::uint64_t>(m_lastVisible) + 1 + visible));
+        const std::uint32_t start = Frontier();
+        if (start >= target) return;   // only as far as the view has been (s4.4)
+        HighlightJob job;
+        job.startState = start == 0 ? StateTable::kRoot : m_rows[start - 1].tokens.endState;   // ready, so complete (D-R3)
+        if (const HighlightRow& f = m_rows[start]; f.hasTokens && f.tokens.partial && f.startState == job.startState)
+            job.resume = f.tokens;   // the partial frontier row is resumed first, not restarted (D-R3)
+        job.ticket = ++m_ticket;
+        job.epoch = m_epoch;
+        job.snapshot = m_snapshot;
+        job.grammar = m_grammar;
+        job.states = m_states;
+        job.startRow = start;
+        job.endRow = target;
+        const std::uint32_t window = std::max(m_limits.syncCatchUpLines, 2 * m_lastJobRows);
+        const auto knownEnd = static_cast<std::uint32_t>(std::min<std::uint64_t>(target, static_cast<std::uint64_t>(start) + 1 + window));
+        for (std::uint32_t r = start + 1; r < knownEnd; ++r)
+            job.knownStarts.push_back(m_rows[r].hasTokens ? m_rows[r].startState : kNoState);
+        // The cache's own limits (carry TE3-14 596): a resumed partial row continues under the cap and
+        // regex limits it started with, because any change to those resets the cache first (SetLimits).
+        job.limits = m_limits;
+        job.urgent = m_urgentLastFrame;   // Line() refused a visible row last frame (s4.4)
+        job.results = m_results;
+        m_inFlight = true;
+        ++m_stats.jobsSubmitted;
+        m_services.executor->Submit(std::move(job));
     }
 
     void HighlightCache::Sync()
