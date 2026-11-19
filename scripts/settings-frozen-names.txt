@@ -428,6 +428,7 @@ editor.theme.selection
 editor.theme.separator
 editor.theme.separatorHeld
 editor.theme.separatorHot
+editor.theme.syntax.rules
 editor.theme.text
 editor.theme.textDim
 editor.theme.unfocusedOverlineAlpha

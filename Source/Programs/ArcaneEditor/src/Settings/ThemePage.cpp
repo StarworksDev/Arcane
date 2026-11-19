@@ -3,6 +3,7 @@
 #include "Settings/EditorThemeSettings.hpp"
 #include "Settings/GraphThemeSettings.hpp"
 #include "Settings/SettingsHost.hpp"
+#include "Settings/SyntaxThemeSettings.hpp"
 #include "Settings/ThemePresets.hpp"
 #include "Widgets/EditorTheme.hpp"
 #include "Widgets/EditorWidgets.hpp"
@@ -29,12 +30,14 @@ namespace Arcane::Editor
             }
             Arcane::CVarRegistry& reg = Arcane::CVarRegistry::Get();
             const std::size_t n = ApplyThemeToRegistry(*file, reg);
+            ApplySyntaxThemeToRegistry(*file, reg);   // its own setting; "" when the file has no syntax block (s4.5)
             reg.Publish();
             // Queue every token for the debounced archive write (S4-17 carried
             // gap): without it a crash before exit loses the preset/import.
             for (const auto& [field, colour] : file->colors)
                 if (const std::string name = ThemeCvarName(field); !reg.Find(name).IsStale())
                     NoteSettingEdited(Arcane::SetBy::EditorUser, name);
+            NoteSettingEdited(Arcane::SetBy::EditorUser, "editor.theme.syntax.rules");
             st.status = std::string(verb) + " " + PresetLabel(file->name) + " (" + std::to_string(n) + " colours)";
             if (!file->unknownKeys.empty())
                 st.status += "; ignored " + std::to_string(file->unknownKeys.size()) + " unknown key(s), first: " + file->unknownKeys.front();
@@ -145,7 +148,8 @@ namespace Arcane::Editor
     {
         if (path.extension() != ".arctheme") path += ".arctheme";
         std::string error;
-        if (!WriteThemeFile(path, path.stem().string(), Theme::Live(), CurrentGraphThemeColors(), &error))
+        if (!WriteThemeFile(path, path.stem().string(), Theme::Live(), CurrentGraphThemeColors(),
+                            Arcane::Settings<EditorSyntaxThemeSettings>().rules, &error))
         {
             st.status = "Export failed: " + error;
             return false;

@@ -1,6 +1,7 @@
 #include "Settings/ThemePresets.hpp"
 
 #include "Project/ModuleBuild.hpp"
+#include "Settings/SyntaxThemeSettings.hpp"
 
 #include <Arcane/Config/CVarRegistry.hpp>
 
@@ -37,7 +38,7 @@ namespace Arcane::Editor
         }
 
         bool WriteThemeJson(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
-                            const GraphThemeColors* graph, std::string* error)
+                            const GraphThemeColors* graph, std::string_view syntaxJson, std::string* error)
         {
             nlohmann::ordered_json doc;
             doc["format"]  = "arctheme";
@@ -50,6 +51,16 @@ namespace Arcane::Editor
                 for (const GraphThemeTokenInfo& t : GraphThemeTokens())
                     colors[ThemeCvarName(t.field)] = FormatHexColor(ResolveGraphThemeColor(*graph, t));
             doc["colors"] = std::move(colors);
+            if (!syntaxJson.empty())
+            {
+                nlohmann::ordered_json syntax = nlohmann::ordered_json::parse(syntaxJson, nullptr, /*allow_exceptions*/ false);
+                if (syntax.is_discarded() || !syntax.is_object())
+                {
+                    if (error) *error = "the syntax block is not a JSON object";
+                    return false;
+                }
+                doc["syntax"] = std::move(syntax);
+            }
 
             const std::filesystem::path tmp = path.string() + ".tmp";
             {
@@ -127,19 +138,32 @@ namespace Arcane::Editor
             if (!c) return std::unexpected(it.key() + ": expected \"#rrggbb\" or \"#rrggbbaa\"");
             out.colors.emplace_back(std::string(field), *c);
         }
+        if (const auto syntax = doc.find("syntax"); syntax != doc.end())
+        {
+            if (!syntax->is_object()) return std::unexpected(fileName + ": \"syntax\" must be an object");
+            auto entries = ParseSyntaxThemeJson(syntax->dump());
+            if (!entries) return std::unexpected(fileName + ": syntax: " + entries.error());
+            out.syntaxJson = SyntaxThemeJson(*entries);
+        }
         return out;
     }
 
     bool WriteThemeFile(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
                         std::string* error)
     {
-        return WriteThemeJson(path, name, palette, nullptr, error);
+        return WriteThemeJson(path, name, palette, nullptr, {}, error);
     }
 
     bool WriteThemeFile(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
                         const GraphThemeColors& graph, std::string* error)
     {
-        return WriteThemeJson(path, name, palette, &graph, error);
+        return WriteThemeJson(path, name, palette, &graph, {}, error);
+    }
+
+    bool WriteThemeFile(const std::filesystem::path& path, std::string_view name, const Theme::Palette& palette,
+                        const GraphThemeColors& graph, std::string_view syntaxJson, std::string* error)
+    {
+        return WriteThemeJson(path, name, palette, &graph, syntaxJson, error);
     }
 
     EditorThemeSettings ApplyThemeFileTo(const ThemeFile& file, EditorThemeSettings base)
@@ -170,6 +194,14 @@ namespace Arcane::Editor
                 ++applied;
         }
         return applied;
+    }
+
+    bool ApplySyntaxThemeToRegistry(const ThemeFile& file, Arcane::CVarRegistry& registry)
+    {
+        const Arcane::CVarHandle h = registry.Find("editor.theme.syntax.rules");
+        if (h.IsStale()) return false;
+        return registry.Set(h, Arcane::CVarValue::String(file.syntaxJson.value_or(std::string())), Arcane::SetBy::EditorUser,
+                            "editor", Arcane::CVarContext::Editor) == Arcane::SetResult::Applied;
     }
 
     std::filesystem::path ThemePresetDir() { return ModuleBuild::ExeDir() / "data" / "EditorThemes"; }
