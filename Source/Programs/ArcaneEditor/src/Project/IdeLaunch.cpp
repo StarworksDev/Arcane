@@ -326,7 +326,9 @@ namespace Arcane::Editor::IdeLaunch
             return true;
         }
 
-        bool OpenFileIn(IDispatch* dte, const std::filesystem::path& file)
+        // `window`, when given, receives the EnvDTE.Window OpenFile returned
+        // (left empty when the call failed or answered no object).
+        bool OpenFileIn(IDispatch* dte, const std::filesystem::path& file, Com<IDispatch>* window = nullptr)
         {
             Com<IDispatch> ops = GetProperty(dte, L"ItemOperations");
             if (!ops)
@@ -348,6 +350,11 @@ namespace Arcane::Editor::IdeLaunch
             VARIANT result;
             ::VariantInit(&result);
             const HRESULT hr = InvokeNamed(ops.Get(), L"OpenFile", DISPATCH_METHOD, args, &result);
+            if (SUCCEEDED(hr) && window && result.vt == VT_DISPATCH && result.pdispVal)
+            {
+                *window->Out() = result.pdispVal;   // take the reference Invoke handed us (EnvDTE.Window)
+                result.vt = VT_EMPTY;               // ownership moved; VariantClear must not release it
+            }
             ::VariantClear(&result);
             if (FAILED(hr))
                 ARC_WARN("IdeLaunch: ItemOperations.OpenFile('{}') failed (hr=0x{:08x})",
@@ -375,6 +382,35 @@ namespace Arcane::Editor::IdeLaunch
             ::VariantClear(&result);
             if (FAILED(hr))
                 ARC_WARN("IdeLaunch: DTE.ExecuteCommand('Edit.GoTo {}') failed (hr=0x{:08x})", line, static_cast<unsigned>(hr));
+            return SUCCEEDED(hr);
+        }
+
+        // <window>.Document.Selection.MoveToLineAndOffset(Line, Offset, Extend)
+        // (EnvDTE.TextSelection), late-bound like everything here. `window` is
+        // what ItemOperations.OpenFile returned; without one, DTE.ActiveDocument.
+        // DISPPARAMS order is LAST argument FIRST: [0] = Extend (VARIANT_FALSE),
+        // [1] = Offset, [2] = Line -- by-value scalars, nothing to free.
+        bool MoveCaret(IDispatch* dte, IDispatch* window, int line, int column)
+        {
+            Com<IDispatch> doc = window ? GetProperty(window, L"Document") : GetProperty(dte, L"ActiveDocument");
+            if (!doc)
+                return false;
+            Com<IDispatch> selection = GetProperty(doc.Get(), L"Selection");
+            if (!selection)
+                return false;
+            std::vector<VARIANT> args(3);
+            for (VARIANT& v : args)
+                ::VariantInit(&v);
+            args[0].vt      = VT_BOOL;
+            args[0].boolVal = VARIANT_FALSE;
+            args[1].vt      = VT_I4;
+            args[1].lVal    = column;
+            args[2].vt      = VT_I4;
+            args[2].lVal    = line;
+            const HRESULT hr = InvokeNamed(selection.Get(), L"MoveToLineAndOffset", DISPATCH_METHOD, args, nullptr);
+            if (FAILED(hr))
+                ARC_WARN("IdeLaunch: TextSelection.MoveToLineAndOffset({}, {}) failed (hr=0x{:08x}) -- falling back to Edit.GoTo",
+                         line, column, static_cast<unsigned>(hr));
             return SUCCEEDED(hr);
         }
 
@@ -419,9 +455,10 @@ namespace Arcane::Editor::IdeLaunch
         }
 
         // The shared body of the public entry points: `file` empty means
-        // "the solution only"; `line` > 0 (with a file) also moves the caret.
+        // "the solution only"; `line` > 0 (with a file) also moves the caret,
+        // to `column` too (> 0, UTF-16 units) when the instance is running.
         Outcome Open(const std::filesystem::path& devenv, const std::filesystem::path& solution,
-                     const std::filesystem::path& file, int line)
+                     const std::filesystem::path& file, int line, int column)
         {
             std::error_code ec;
             if (solution.empty() || !std::filesystem::is_regular_file(solution, ec))
@@ -440,16 +477,24 @@ namespace Arcane::Editor::IdeLaunch
             switch (FindInstance(solution, dte))
             {
                 case Access::Open:
+                {
                     if (!Activate(dte.Get()))
                         return Outcome::ActivateFailed;
                     if (file.empty())
                         return Outcome::Activated;
-                    if (!OpenFileIn(dte.Get(), file))
+                    Com<IDispatch> window;
+                    if (!OpenFileIn(dte.Get(), file, &window))
                         return Outcome::OpenFailed;
                     if (line > 0)
-                        GoToLine(dte.Get(), line);   // a failed jump still opened the file
+                    {
+                        const bool moved = column > 0 && MoveCaret(dte.Get(), window.Get(), line, column);
+                        if (!moved)
+                            GoToLine(dte.Get(), line);   // a failed jump still opened the file
+                    }
                     return Outcome::OpenedInInstance;
+                }
 
+                // A new devenv takes the line only (/Command "Edit.GoTo <line>").
                 case Access::NotOpen:
                     if (devenv.empty())
                         return Outcome::NoDevenv;
@@ -477,19 +522,25 @@ namespace Arcane::Editor::IdeLaunch
 
     Outcome OpenSolution(const std::filesystem::path& devenv, const std::filesystem::path& solution)
     {
-        return Open(devenv, solution, {}, 0);
+        return Open(devenv, solution, {}, 0, 0);
     }
 
     Outcome OpenFile(const std::filesystem::path& devenv, const std::filesystem::path& solution,
                      const std::filesystem::path& file)
     {
-        return Open(devenv, solution, file, 0);
+        return Open(devenv, solution, file, 0, 0);
     }
 
     Outcome OpenFileAtLine(const std::filesystem::path& devenv, const std::filesystem::path& solution,
                            const std::filesystem::path& file, int line)
     {
-        return Open(devenv, solution, file, line);
+        return Open(devenv, solution, file, line, 0);
+    }
+
+    Outcome OpenFileAt(const std::filesystem::path& devenv, const std::filesystem::path& solution,
+                       const std::filesystem::path& file, int line, int column)
+    {
+        return Open(devenv, solution, file, line, column);
     }
 
 #else   // !_WIN32 -- Visual Studio is a Windows IDE; nothing to find or launch.
@@ -511,6 +562,13 @@ namespace Arcane::Editor::IdeLaunch
 
     Outcome OpenFileAtLine(const std::filesystem::path&, const std::filesystem::path&,
                            const std::filesystem::path&, int)
+    {
+        ARC_ERROR("IdeLaunch: Visual Studio integration is Windows-only");
+        return Outcome::DetectionFailed;
+    }
+
+    Outcome OpenFileAt(const std::filesystem::path&, const std::filesystem::path&,
+                       const std::filesystem::path&, int, int)
     {
         ARC_ERROR("IdeLaunch: Visual Studio integration is Windows-only");
         return Outcome::DetectionFailed;

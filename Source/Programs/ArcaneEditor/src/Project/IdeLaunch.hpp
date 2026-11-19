@@ -130,4 +130,16 @@ namespace Arcane::Editor::IdeLaunch
     Outcome OpenFileAtLine(const std::filesystem::path& devenv,
                            const std::filesystem::path& solution,
                            const std::filesystem::path& file, int line);
+
+    // OpenFile, then put the caret on `line` (> 0) and `column` (> 0; 1-based
+    // UTF-16 code units of the line, TextSelection's Offset -- a tab is one;
+    // FileOpener converts a character column first, TE7-9 VisualStudioColumn): in a running
+    // instance via the opened window's Document.Selection.MoveToLineAndOffset
+    // (falling back to Edit.GoTo <line> when that call fails, e.g. a non-text
+    // view); in a new instance via /Command "Edit.GoTo <line>" -- devenv's
+    // command line takes no column. column <= 0 = line only. The text editor
+    // spec's FileOpener reaches Visual Studio through this (s5.6).
+    Outcome OpenFileAt(const std::filesystem::path& devenv,
+                       const std::filesystem::path& solution,
+                       const std::filesystem::path& file, int line, int column);
 }

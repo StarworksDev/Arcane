@@ -154,3 +154,21 @@ TEST_CASE("IdeLaunch::ComposeLaunchArgs appends /Command \"Edit.GoTo <line>\" on
     CHECK(IdeLaunch::ComposeLaunchArgs(sln, file, 0).size() == 2);
     CHECK(IdeLaunch::ComposeLaunchArgs(sln, {}, 42).size() == 1);   // no file, no jump
 }
+
+// TE7-6 (text editor spec s5.6): the third desk probe. With ARCANE_IDE_DESK
+// (a .slnx open in a running Visual Studio) and ARCANE_IDE_DESK_FILE (a text
+// file of at least 3 lines and 5 columns), OpenFileAt must answer
+// OpenedInInstance -- and the human half: the caret is on line 3, column 5.
+// No devenv is passed, so a closed solution answers NoDevenv instead of
+// launching a second Visual Studio mid-run.
+TEST_CASE("IdeLaunch::OpenFileAt puts the caret on a line and column in the running instance on this desk", "[ide-desk]")
+{
+    const char* sln  = std::getenv("ARCANE_IDE_DESK");
+    const char* file = std::getenv("ARCANE_IDE_DESK_FILE");
+    if (!sln || !*sln || !file || !*file)
+        SKIP("ARCANE_IDE_DESK / ARCANE_IDE_DESK_FILE not set -- desk-only probe");
+
+    const IdeLaunch::Outcome outcome = IdeLaunch::OpenFileAt({}, fs::path(sln), fs::path(file), 3, 5);
+    INFO("outcome: " << IdeLaunch::Describe(outcome) << " -- the caret should now sit on line 3, column 5");
+    CHECK(outcome == IdeLaunch::Outcome::OpenedInInstance);
+}
