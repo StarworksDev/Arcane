@@ -3,11 +3,15 @@
 #include <Arcane/Base/ServiceThread.hpp>         // the engine's dedicated-thread wrapper (ArcaneCore)
 #include <Arcane/Text/Core/SearchCommands.hpp>   // ExpandReplacement
 
+#include <Arcane/Core/Constant.hpp>
+
 #include <algorithm>
 #include <array>
 #include <atomic>
 #include <condition_variable>
+#include <cstddef>
 #include <deque>
+#include <functional>
 #include <initializer_list>
 #include <mutex>
 
@@ -23,115 +27,206 @@ namespace Arcane::Text
             return { rope.LineStart(first), rope.LineEnd(lastRow) + 1 };
         }
 
+        ARC_CONSTANT("rows per line-path Count slice: between slices a pending Find / Replace All / Cursors job runs first (TE4-8 fix round 1), so F3 on a 400 MB log waits one slice, not the whole count")
+        constexpr std::uint32_t kCountSliceRows = 16384;
+
+        // A line-path Count's progress, carried across slices: when a higher-priority job is pending
+        // the Count parks itself (same ticket) and resumes here after it.
+        struct CountProgress
+        {
+            bool started = false;
+            std::uint8_t phase = 0;            // top-up: 0 = the base's touched rows, 1 = the touched rows now
+            std::uint32_t nextRow = 0;         // the next row to scan in this phase
+            std::uint64_t dropped = 0, added = 0;
+            SearchJobResult out;               // total, currentIndex, bucketCounts, visible so far
+        };
+
+        // A top-up only for the line path over the whole document; anything else runs as a full Count.
+        bool IsTopUp(const SearchJob& job)
+        {
+            return job.topUp && !job.query.multiline && job.query.scope.empty();
+        }
+
+        // Scans rows [p.nextRow, last] of `snap` slice by slice. False = parked (yield() asked for it);
+        // true = done, or stopped with p.out.status != Complete.
+        bool ScanRows(const RopeSnapshot& snap, std::uint32_t last, const SearchJob& job, const std::atomic<bool>& cancel,
+                      CountProgress& p, std::uint32_t sliceRows, const std::function<bool()>& yield, const SearchHitFn& onHit)
+        {
+            const std::uint32_t lastRow = std::min(last, snap.rope.LineCount() - 1);
+            while (p.nextRow <= lastRow)
+            {
+                const std::uint32_t sliceLast = lastRow - p.nextRow < sliceRows ? lastRow : p.nextRow + sliceRows - 1;
+                p.out.status = TextSearch::ForEachMatch(snap, job.query, RowsWindow(snap.rope, p.nextRow, sliceLast), job.limits, &cancel,
+                                                        onHit, &p.out.message);
+                if (p.out.status != SearchStatus::Complete) return true;
+                p.nextRow = sliceLast + 1;
+                if (sliceLast == lastRow) break;
+                if (yield()) return false;
+            }
+            return true;
+        }
+
         // D-R4's top-up: the base total, minus the base's matches on the touched base rows, plus the
         // matches on the touched rows now; the histogram and the active index adjusted the same way.
-        void RunTopUp(const SearchJob& job, const std::atomic<bool>& cancel, SearchJobResult& out)
+        // Across chained top-ups the histogram's placement drifts (the base buckets were scaled for the
+        // base's row count; visual only, the sum is exact) until the next full count. False = parked.
+        bool RunTopUp(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint32_t sliceRows,
+                      const std::function<bool()>& yield)
         {
-            out.bucketCounts = job.baseBuckets;
+            SearchJobResult& out = p.out;
+            if (!p.started)
+            {
+                p.started = true;
+                out.bucketCounts = job.baseBuckets;
+                p.nextRow = job.baseFirstRow;
+            }
             const auto buckets = static_cast<std::uint64_t>(out.bucketCounts.size());
             const std::uint64_t baseLines = job.base.rope.LineCount(), lines = job.snapshot.rope.LineCount();
-            std::uint64_t dropped = 0, added = 0;
-            out.status = TextSearch::ForEachMatch(job.base, job.query, RowsWindow(job.base.rope, job.baseFirstRow, job.baseLastRow),
-                                                  job.limits, &cancel, [&](const SearchHit& h)
+            const auto fail = [&]
             {
-                ++dropped;
-                if (buckets > 0)
-                    if (std::uint32_t& b = out.bucketCounts[static_cast<std::size_t>(std::uint64_t{ h.row } * buckets / baseLines)]; b > 0) --b;
+                // A stopped top-up keeps a coherent total (the matches counted so far) and no half-adjusted histogram.
+                out.total = job.baseTotal - std::min(job.baseTotal, p.dropped) + p.added;
+                out.currentIndex = 0;
+                out.bucketCounts.clear();
                 return true;
-            }, &out.message);
-            if (out.status != SearchStatus::Complete) return;
-            const ByteRange now = RowsWindow(job.snapshot.rope, job.firstRow, job.lastRow);
-            out.status = TextSearch::ForEachMatch(job.snapshot, job.query, now, job.limits, &cancel, [&](const SearchHit& h)
+            };
+            if (p.phase == 0)
             {
-                ++added;
+                if (!ScanRows(job.base, job.baseLastRow, job, cancel, p, sliceRows, yield, [&](const SearchHit& h)
+                {
+                    ++p.dropped;
+                    if (buckets > 0)
+                        if (std::uint32_t& b = out.bucketCounts[static_cast<std::size_t>(std::uint64_t{ h.row } * buckets / baseLines)]; b > 0) --b;
+                    return true;
+                }))
+                    return false;
+                if (out.status != SearchStatus::Complete) return fail();
+                p.phase = 1;
+                p.nextRow = job.firstRow;
+                if (yield()) return false;
+            }
+            if (!ScanRows(job.snapshot, job.lastRow, job, cancel, p, sliceRows, yield, [&](const SearchHit& h)
+            {
+                ++p.added;
                 if (buckets > 0) ++out.bucketCounts[static_cast<std::size_t>(std::uint64_t{ h.row } * buckets / lines)];
                 return true;
-            }, &out.message);
-            if (out.status != SearchStatus::Complete) return;
-            out.total = job.baseTotal - std::min(job.baseTotal, dropped) + added;
+            }))
+                return false;
+            if (out.status != SearchStatus::Complete) return fail();
+            out.total = job.baseTotal - std::min(job.baseTotal, p.dropped) + p.added;
+            const ByteRange now = RowsWindow(job.snapshot.rope, job.firstRow, job.lastRow);
             if (job.hasCurrent && job.baseCurrentIndex > 0)
             {
                 if (now.end <= now.begin || job.current < now.begin)
                     out.currentIndex = job.baseCurrentIndex;                                  // above the edit: same matches before it
-                else if (job.current >= now.end && job.baseCurrentIndex > dropped)
-                    out.currentIndex = job.baseCurrentIndex - dropped + added;                // below it: shifted by the change
+                else if (job.current >= now.end && job.baseCurrentIndex > p.dropped)
+                    out.currentIndex = job.baseCurrentIndex - p.dropped + p.added;            // below it: shifted by the change
             }                                                                                 // inside it: unknown (0)
+            return true;
         }
 
-        SearchJobResult RunSearchJob(const SearchJob& job, std::uint64_t ticket, const std::atomic<bool>& cancel)
+        // A match touches the visible rows when it overlaps them, or is empty at their start; one that
+        // ends exactly at their start does not.
+        bool TouchesVisible(const ByteRange& m, const ByteRange& vis)
         {
-            SearchJobResult out;
-            out.kind = job.kind;
-            out.ticket = ticket;
-            out.version = job.snapshot.version;
-            out.snapshot = job.snapshot;
+            return (m.begin >= vis.begin || m.end > vis.begin) && m.begin < vis.end;
+        }
+
+        // A full Count. The line path runs in row slices (false = parked); a multi-line Count stays one
+        // unsliced pass (bounded by multilineMaxBytes: the materialized path refuses anything larger).
+        bool RunCount(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint32_t sliceRows,
+                      const std::function<bool()>& yield)
+        {
+            const Rope& rope = job.snapshot.rope;
+            const std::uint32_t lines = rope.LineCount();
+            SearchJobResult& out = p.out;
+            if (!p.started)
+            {
+                p.started = true;
+                if (job.buckets > 0) out.bucketCounts.assign(job.buckets, 0);
+            }
+            ByteRange visible{};
+            if (job.wantVisible)
+            {
+                const std::uint32_t last = std::min(job.visibleLastRow, lines - 1);
+                visible = { rope.LineStart(std::min(job.visibleFirstRow, last)), rope.LineEnd(last) + 1 };
+            }
+            const SearchHitFn onHit = [&](const SearchHit& h)
+            {
+                ++out.total;
+                if (job.hasCurrent && h.range.begin == job.current) out.currentIndex = out.total;
+                if (job.buckets > 0)
+                    ++out.bucketCounts[static_cast<std::size_t>(static_cast<std::uint64_t>(h.row) * job.buckets / lines)];
+                if (job.wantVisible && TouchesVisible(h.range, visible)) out.visible.push_back(h.range);
+                return true;
+            };
+            if (!job.query.multiline) return ScanRows(job.snapshot, lines - 1, job, cancel, p, sliceRows, yield, onHit);
+            out.status = TextSearch::ForEachMatch(job.snapshot, job.query, ByteRange{ 0, rope.Size() + 1 }, job.limits, &cancel, onHit,
+                                                  &out.message);
+            return true;
+        }
+
+        // Runs `job` into `out`; a Count resumes from and records into `p`. False = a sliced Count parked
+        // itself for a higher-priority job (`p` holds its progress); true = `out` is final.
+        bool RunSearchJob(const SearchJob& job, std::uint64_t ticket, const std::atomic<bool>& cancel, CountProgress& p,
+                          std::uint32_t sliceRows, const std::function<bool()>& yield, SearchJobResult& out)
+        {
             if (!job.query.Valid())
             {
                 out.status = job.query.error.empty() ? SearchStatus::EmptyQuery : SearchStatus::InvalidPattern;
                 out.message = job.query.error;
-                return out;
             }
-            const Rope& rope = job.snapshot.rope;
-            const ByteRange all{ 0, rope.Size() + 1 };
-            switch (job.kind)
+            else
             {
-            case SearchJobKind::Count:
-            {
-                if (job.topUp)
+                const ByteRange all{ 0, job.snapshot.rope.Size() + 1 };
+                switch (job.kind)
                 {
-                    RunTopUp(job, cancel, out);
+                case SearchJobKind::Count:
+                    if (!(IsTopUp(job) ? RunTopUp(job, cancel, p, sliceRows, yield) : RunCount(job, cancel, p, sliceRows, yield)))
+                        return false;
+                    out = std::move(p.out);
+                    break;
+                case SearchJobKind::Find:
+                    out.found = TextSearch::FindNext(job.snapshot, job.query, job.from, job.forward, job.wrap, job.limits, &out.status,
+                                                     &cancel, &out.message, job.notEmptyAtFrom);
+                    break;
+                case SearchJobKind::ReplaceAll:
+                case SearchJobKind::Cursors:
+                    out.status = TextSearch::ForEachMatch(job.snapshot, job.query, all, job.limits, &cancel, [&](const SearchHit& h)
+                    {
+                        out.edits.push_back(EditOp{ h.range, job.kind == SearchJobKind::ReplaceAll
+                                                             ? ExpandReplacement(job.replacement, h, job.regexReplacement)
+                                                             : std::string{} });
+                        return true;
+                    }, &out.message);
                     break;
                 }
-                const std::uint32_t lines = rope.LineCount();
-                if (job.buckets > 0) out.bucketCounts.assign(job.buckets, 0);
-                ByteRange visible{};
-                if (job.wantVisible)
-                {
-                    const std::uint32_t last = std::min(job.visibleLastRow, lines - 1);
-                    visible = { rope.LineStart(std::min(job.visibleFirstRow, last)), rope.LineEnd(last) + 1 };
-                }
-                out.status = TextSearch::ForEachMatch(job.snapshot, job.query, all, job.limits, &cancel, [&](const SearchHit& h)
-                {
-                    ++out.total;
-                    if (job.hasCurrent && h.range.begin == job.current) out.currentIndex = out.total;
-                    if (job.buckets > 0)
-                        ++out.bucketCounts[static_cast<std::size_t>(static_cast<std::uint64_t>(h.row) * job.buckets / lines)];
-                    if (job.wantVisible && h.range.end >= visible.begin && h.range.begin < visible.end) out.visible.push_back(h.range);
-                    return true;
-                }, &out.message);
-                break;
             }
-            case SearchJobKind::Find:
-                out.found = TextSearch::FindNext(job.snapshot, job.query, job.from, job.forward, job.wrap, job.limits, &out.status,
-                                                 &cancel, &out.message, job.notEmptyAtFrom);
-                break;
-            case SearchJobKind::ReplaceAll:
-            case SearchJobKind::Cursors:
-                out.status = TextSearch::ForEachMatch(job.snapshot, job.query, all, job.limits, &cancel, [&](const SearchHit& h)
-                {
-                    out.edits.push_back(EditOp{ h.range, job.kind == SearchJobKind::ReplaceAll
-                                                         ? ExpandReplacement(job.replacement, h, job.regexReplacement)
-                                                         : std::string{} });
-                    return true;
-                }, &out.message);
-                break;
-            }
-            return out;
+            out.kind = job.kind;
+            out.ticket = ticket;
+            out.version = job.snapshot.version;
+            out.snapshot = job.snapshot;
+            return true;
         }
     }
 
     struct SearchWorker::Impl
     {
-        struct Pending { std::uint64_t ticket = 0; SearchJob job; };
+        ARC_CONSTANT("one pending/running/latest slot per SearchJobKind, derived from the enum's last value")
+        static constexpr std::size_t kKinds = static_cast<std::size_t>(SearchJobKind::Count) + 1;   // one slot per kind
+        // A Count parked between slices keeps its ticket and its progress in its pending slot.
+        struct Pending { std::uint64_t ticket = 0; SearchJob job; CountProgress progress; };
         std::mutex mutex;
         std::condition_variable wake, idle;
-        std::array<std::optional<Pending>, 4> pending;
-        std::array<std::shared_ptr<std::atomic<bool>>, 4> running;
-        std::array<std::uint64_t, 4> latest{};
+        std::array<std::optional<Pending>, kKinds> pending;
+        std::array<std::shared_ptr<std::atomic<bool>>, kKinds> running;
+        std::array<std::uint64_t, kKinds> latest{};
         std::deque<SearchJobResult> results;
         std::uint64_t nextTicket = 1;
         bool busy = false;
         bool stop = false;                               // set by the ServiceThread's wake callback, under `mutex`
+        std::uint32_t sliceRows = kCountSliceRows;       // SetSliceHookForTests may lower it
+        std::function<void()> betweenSlices;             // tests only
         // docs/onboarding.md: no ad-hoc std::thread. A count of a 400 MB log runs for seconds, so it
         // must not occupy a JobSystem worker (ServiceThread.hpp: JobSystem workers never block); the
         // engine's dedicated-thread wrapper owns the thread's name, stop flag, join and the crash
@@ -139,6 +234,17 @@ namespace Arcane::Text
         std::unique_ptr<Arcane::ServiceThread> thread;
 
         bool AnyPending() const { return std::any_of(pending.begin(), pending.end(), [](const auto& p) { return p.has_value(); }); }
+
+        // Between Count slices (no lock held): park when a Find / Replace All / Cursors job waits or the
+        // worker stops. Not a second thread per document; and a parked Count resumes where it stopped,
+        // so repeated F3 never restarts (or starves) it.
+        bool ShouldYield(const std::function<void()>& hook)
+        {
+            if (hook) hook();
+            std::lock_guard lock(mutex);
+            return stop || std::any_of(pending.begin(), pending.begin() + static_cast<std::ptrdiff_t>(SearchJobKind::Count),
+                                       [](const auto& p) { return p.has_value(); });
+        }
 
         void Run()
         {
@@ -154,12 +260,23 @@ namespace Arcane::Text
                 auto cancel = std::make_shared<std::atomic<bool>>(false);
                 running[kind] = cancel;
                 busy = true;
+                const std::uint32_t rows = std::max<std::uint32_t>(sliceRows, 1);
+                const std::function<void()> hook = betweenSlices;
                 lock.unlock();
-                SearchJobResult result = RunSearchJob(job.job, job.ticket, *cancel);
+                SearchJobResult result;
+                const bool finished = RunSearchJob(job.job, job.ticket, *cancel, job.progress, rows,
+                                                   [this, &hook] { return ShouldYield(hook); }, result);
                 lock.lock();
                 running[kind].reset();
                 busy = false;
-                if (!cancel->load() && job.ticket == latest[kind]) results.push_back(std::move(result));
+                if (!finished)
+                {
+                    // Parked: back to its slot with its progress and ticket, unless a newer Count, a Cancel
+                    // or the stop superseded it (a parked Count never blocks Cancel or destruction).
+                    if (!stop && !cancel->load() && job.ticket == latest[kind] && !pending[kind]) pending[kind] = std::move(job);
+                }
+                else if (!cancel->load() && job.ticket == latest[kind])
+                    results.push_back(std::move(result));
                 idle.notify_all();
             }
         }
@@ -219,6 +336,13 @@ namespace Arcane::Text
             if (m_impl->running[k]) m_impl->running[k]->store(true);
         }
         m_impl->idle.notify_all();                                   // a dropped pending job may leave the worker idle
+    }
+
+    void SearchWorker::SetSliceHookForTests(std::uint32_t sliceRows, std::function<void()> betweenSlices)
+    {
+        std::lock_guard lock(m_impl->mutex);
+        m_impl->sliceRows = sliceRows == 0 ? kCountSliceRows : sliceRows;
+        m_impl->betweenSlices = std::move(betweenSlices);
     }
 
     void SearchWorker::CancelAll()

@@ -5,7 +5,8 @@
 // histogram), finds the next match, and collects every match for Replace All
 // or matches -> cursors -- always on a RopeSnapshot, never the live buffer, so
 // a 400 MB log is searched while the user types. A newer job of a kind cancels
-// the older one. Every result carries the snapshot it ran on: the UI maps its
+// the older one; a long line-path Count yields between row slices to a pending
+// Find, so Find Next lands one frame later even mid-count. Every result carries the snapshot it ran on: the UI maps its
 // ranges forward through the edit log to the current version (D-R4, TE4-10;
 // spec s3.2: matches are never anchors). VisibleMatchCache is the per-frame
 // half: the visible rows' matches, recomputed for every new snapshot.
@@ -20,6 +21,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -91,11 +93,20 @@ namespace Arcane::Text
         void CancelAll();
         bool WaitIdle(std::chrono::milliseconds timeout);   // tests and shutdown paths
 
+        // Tests only: rows per line-path Count slice (0 = the default) and a callback the worker thread
+        // runs between slices, with no lock held (it may Submit). A line-path Count (and top-up) parks
+        // between slices while a Find / ReplaceAll / Cursors job is pending and resumes after it with its
+        // progress and ticket; a multi-line Count runs unsliced (bounded by multilineMaxBytes).
+        void SetSliceHookForTests(std::uint32_t sliceRows, std::function<void()> betweenSlices);
+
     private:
         struct Impl;
         std::unique_ptr<Impl> m_impl;
     };
 
+    // The cache key is (snapshot version, query generation, row window): the limits are NOT part of it,
+    // so a caller that changes the limits bumps the generation or calls Invalidate(). The span Get
+    // returns points into the cache and stays valid until the next Get on it (or its destruction).
     class ARC_TEXT_API VisibleMatchCache
     {
     public:

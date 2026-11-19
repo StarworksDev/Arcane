@@ -4,6 +4,7 @@
 // never shifted (search matches are not anchors).
 #include <catch2/catch_test_macros.hpp>
 #include <Arcane/Text/Core/SearchWorker.hpp>
+#include <atomic>
 #include <chrono>
 #include <numeric>
 #include <string>
@@ -259,4 +260,139 @@ TEST_CASE("VisibleMatchCache: recomputed per snapshot version, query generation 
     CHECK(cache.Recomputes() == 4);                              // scrolled
     cache.Get(buf.Snapshot(), Q("a\\nb", true), 3, 0, 1, Lim());
     CHECK(cache.Status() == SearchStatus::Deferred);             // multi-line: the worker's job
+}
+
+// TE4-8 fix round 1 (review I1): a line-path Count runs in row slices and parks between them while a
+// Find waits, so F3 during a long count lands first. Deterministic: the slice hook submits the Find
+// from the worker thread between the first two slices; no sleeps, no timing.
+TEST_CASE("SearchWorker: a Find submitted during a line-path Count completes first; the parked Count resumes to the uninterrupted total", "[text-search]")
+{
+    const RopeSnapshot s{ Rope::FromUtf8(Needles(500)), 7 };
+    SearchJob count = Job(SearchJobKind::Count, s, Q("needle"));
+    count.hasCurrent = true;
+    count.current = s.rope.LineStart(321) + 9;                   // "line 321 " is 9 bytes
+    count.buckets = 8;
+    SearchWorker reference;
+    reference.Submit(count);
+    const auto expected = Settle(reference);
+    REQUIRE(expected.has_value());
+    REQUIRE(expected->total == 500);
+    REQUIRE(expected->currentIndex == 322);
+
+    SearchWorker worker;
+    std::atomic<int> slices{ 0 };
+    std::uint64_t findTicket = 0;
+    SearchJob find = Job(SearchJobKind::Find, s, Q("needle"));
+    find.from = 0;
+    worker.SetSliceHookForTests(10, [&]
+    {
+        if (slices.fetch_add(1) == 0) findTicket = worker.Submit(find);
+    });
+    const std::uint64_t countTicket = worker.Submit(count);
+    REQUIRE(worker.WaitIdle(5000ms));
+    const auto first = worker.Poll();
+    REQUIRE(first.has_value());
+    CHECK(first->kind == SearchJobKind::Find);
+    CHECK(first->ticket == findTicket);
+    REQUIRE(first->found.has_value());
+    CHECK(first->found->begin == 7);
+    const auto second = worker.Poll();
+    REQUIRE(second.has_value());
+    CHECK(second->kind == SearchJobKind::Count);
+    CHECK(second->ticket == countTicket);                        // the parked Count kept its ticket
+    CHECK(second->status == SearchStatus::Complete);
+    CHECK(second->total == expected->total);
+    CHECK(second->currentIndex == expected->currentIndex);
+    CHECK(second->bucketCounts == expected->bucketCounts);
+    CHECK(slices.load() > 1);
+    CHECK_FALSE(worker.Poll().has_value());
+}
+
+// Fix round 1: newest-wins still holds for a parked Count (a newer Count supersedes it), and a
+// Cancel drops a parked Count without hanging WaitIdle.
+TEST_CASE("SearchWorker: a parked Count is superseded by a newer Count and dropped by Cancel", "[text-search]")
+{
+    const RopeSnapshot s{ Rope::FromUtf8(Needles(300)), 4 };
+    SearchWorker worker;
+    std::atomic<int> slices{ 0 };
+    std::uint64_t newer = 0;
+    worker.SetSliceHookForTests(10, [&]
+    {
+        if (slices.fetch_add(1) == 0)
+        {
+            worker.Submit(Job(SearchJobKind::Find, s, Q("needle")));
+            newer = worker.Submit(Job(SearchJobKind::Count, s, Q("line")));
+        }
+    });
+    worker.Submit(Job(SearchJobKind::Count, s, Q("needle")));
+    REQUIRE(worker.WaitIdle(5000ms));
+    auto r = worker.Poll();
+    REQUIRE(r.has_value());
+    CHECK(r->kind == SearchJobKind::Find);
+    r = worker.Poll();
+    REQUIRE(r.has_value());
+    CHECK(r->ticket == newer);
+    CHECK(r->total == 300);
+    CHECK_FALSE(worker.Poll().has_value());                      // the superseded Count never surfaces
+
+    slices = 0;
+    worker.SetSliceHookForTests(10, [&]
+    {
+        if (slices.fetch_add(1) == 0)
+        {
+            worker.Submit(Job(SearchJobKind::Find, s, Q("needle")));
+            worker.Cancel(SearchJobKind::Count);
+        }
+    });
+    worker.Submit(Job(SearchJobKind::Count, s, Q("needle")));
+    REQUIRE(worker.WaitIdle(5000ms));
+    r = worker.Poll();
+    REQUIRE(r.has_value());
+    CHECK(r->kind == SearchJobKind::Find);
+    CHECK_FALSE(worker.Poll().has_value());                      // the cancelled Count never resumes
+}
+
+// Fix round 1 (minor 1): a multi-line match ending exactly at the first visible row's start does not
+// touch the visible rows; one beginning inside them does.
+TEST_CASE("SearchWorker: a multi-line match ending exactly at the visible rows' start is not visible", "[text-search]")
+{
+    SearchWorker worker;
+    const RopeSnapshot s{ Rope::FromUtf8("a\nb\na\nb"), 5 };
+    SearchJob j = Job(SearchJobKind::Count, s, Q("a\n", true));
+    j.wantVisible = true;
+    j.visibleFirstRow = 1;                                       // row 1 starts at 2, where "a\n" at [0, 2) ends
+    j.visibleLastRow = 2;
+    worker.Submit(j);
+    const auto r = Settle(worker);
+    REQUIRE(r.has_value());
+    CHECK(r->total == 2);
+    REQUIRE(r->visible.size() == 1);
+    CHECK(r->visible[0].begin == 4);
+}
+
+// Fix round 1 (minor 3): a top-up for a multi-line or a scoped query falls back to a full Count.
+TEST_CASE("SearchWorker: a Count top-up for a multi-line or scoped query runs as a full Count", "[text-search]")
+{
+    SearchWorker worker;
+    const RopeSnapshot s{ Rope::FromUtf8("a\nb\na\nb\na\nb"), 6 };
+    SearchJob j = Job(SearchJobKind::Count, s, Q("a\nb", true));
+    j.topUp = true;
+    j.base = s;
+    j.baseTotal = 999;
+    j.firstRow = j.lastRow = 0;
+    worker.Submit(j);
+    auto r = Settle(worker);
+    REQUIRE(r.has_value());
+    CHECK(r->total == 3);
+
+    SearchQuery q; q.text = "a"; q.caseSensitive = true; q.scope = { ByteRange{ 0, 5 } };
+    SearchJob scoped = Job(SearchJobKind::Count, s, TextSearch::Compile(q, ""));
+    scoped.topUp = true;
+    scoped.base = s;
+    scoped.baseTotal = 999;
+    scoped.firstRow = scoped.lastRow = 0;
+    worker.Submit(scoped);
+    r = Settle(worker);
+    REQUIRE(r.has_value());
+    CHECK(r->total == 2);                                        // "a" at 0 and 4 inside [0, 5)
 }
