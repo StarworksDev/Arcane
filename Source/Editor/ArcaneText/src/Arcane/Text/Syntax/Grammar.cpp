@@ -427,7 +427,11 @@ namespace Arcane::Text
 
     GrammarSnapshot LinkGrammar(std::shared_ptr<const GrammarRules> rules, std::vector<GrammarSnapshot> embeds, std::uint64_t version)
     {
-        embeds.resize(rules->EmbedNames().size());
+        // Fewer snapshots than names pads with nullptr (unresolved); more is a
+        // caller bug -- reported, and the extras are dropped.
+        const std::size_t names = rules->EmbedNames().size();
+        (void)ARC_ENSURE(embeds.size() <= names, "LinkGrammar: more embed snapshots than the grammar has embed names (extras dropped)");
+        embeds.resize(names);
         return std::make_shared<const CompiledGrammar>(std::move(rules), std::move(embeds), version);
     }
 

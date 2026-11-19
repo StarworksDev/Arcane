@@ -10,6 +10,7 @@
 #include <Arcane/Text/Syntax/Scope.hpp>
 #include <Arcane/Text/Syntax/SyntaxTypes.hpp>
 
+#include <Arcane/Base/Assert.hpp>
 #include <Arcane/Core/Constant.hpp>
 
 #include <cstdint>
@@ -164,7 +165,18 @@ namespace Arcane::Text
         [[nodiscard]] std::uint64_t grammarVersion() const noexcept { return m_version; }   // skeleton spelling
         [[nodiscard]] const GrammarRules& Rules() const noexcept { return *m_rules; }
         [[nodiscard]] const std::shared_ptr<const GrammarRules>& RulesPtr() const noexcept { return m_rules; }
-        [[nodiscard]] const GrammarSnapshot& Embed(std::int32_t index) const { return m_embeds[static_cast<std::size_t>(index)]; }
+        // `index` is a CompiledRule::embed, where -1 means "no embed": callers
+        // test embed >= 0 first. An out-of-range index is a caller bug; it is
+        // reported (ARC_ENSURE, once per call site) and answered as an
+        // unresolved embed instead of reading past the vector.
+        [[nodiscard]] const GrammarSnapshot& Embed(std::int32_t index) const
+        {
+            static const GrammarSnapshot unresolved;
+            if (!ARC_ENSURE(index >= 0 && static_cast<std::size_t>(index) < m_embeds.size(),
+                            "CompiledGrammar::Embed: index out of range (test CompiledRule::embed >= 0 first)"))
+                return unresolved;
+            return m_embeds[static_cast<std::size_t>(index)];
+        }
         [[nodiscard]] const std::vector<GrammarSnapshot>& Embeds() const noexcept { return m_embeds; }
         [[nodiscard]] const std::string& Name() const noexcept { return m_rules->Name(); }
         [[nodiscard]] bool LineLocal() const noexcept { return m_rules->LineLocal(); }
@@ -176,7 +188,8 @@ namespace Arcane::Text
     };
 
     [[nodiscard]] ARC_TEXT_API std::expected<std::shared_ptr<const GrammarRules>, GrammarError> CompileGrammarRules(GrammarDesc desc, ScopeTable& scopes);
-    // `embeds` must be parallel to rules->EmbedNames().
+    // `embeds` must be parallel to rules->EmbedNames(): a shorter vector is
+    // padded with nullptr (unresolved); a longer one is reported and truncated.
     [[nodiscard]] ARC_TEXT_API GrammarSnapshot LinkGrammar(std::shared_ptr<const GrammarRules> rules, std::vector<GrammarSnapshot> embeds,
                                                            std::uint64_t version);
     // The built-in fallback (spec s4.1): "Plain Text", text.plain, line-local, no rules.
