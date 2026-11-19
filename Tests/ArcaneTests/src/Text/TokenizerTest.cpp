@@ -72,7 +72,7 @@ TEST_CASE("Tokenizer: captures paint groups; keywords replace the token scope", 
 TEST_CASE("Tokenizer: string and comment flags mark runs for bracket matching", "[text-tokenizer]")
 {
     Fixture f;
-    (void)f.Line(R"j({ "(" } // ))j");
+    (void)f.Line(R"j({ "(" } // )")j");
     REQUIRE(f.last.runs.size() >= 4u);
     CHECK(f.last.runs[0].flags == kRunNone);                  // {
     bool sawString = false, sawComment = false;
@@ -126,8 +126,11 @@ TEST_CASE("Tokenizer: empty begin/end matches cannot loop forever", "[text-token
         "patterns":[{"begin":"(?=x)","end":"(?=x)","scope":"meta.loop"}]})j", scopes);
     Tokenizer t(*g, states, scratch);
     const LineTokens l = t.TokenizeLine("axxb", StateTable::kRoot);
-    REQUIRE_FALSE(l.runs.empty());
-    CHECK(l.runs.front().byteStart == 0u);
+    // At each 'x' the empty region opens and closes; the 17th empty step force-advances one byte in whatever
+    // state it reached: at byte 1 that is the root (an odd step closes), at byte 2 the region (an odd step opens),
+    // so 'b' at 3 is region content and the line ends inside it.
+    CHECK(DescribeRuns(l, scopes) == "0: 2:meta.loop");
+    CHECK(states.Frames(l.endState).size() == 1u);
 }
 
 TEST_CASE("Tokenizer: raw invalid UTF-8 bytes tokenize without error", "[text-tokenizer]")
@@ -171,24 +174,42 @@ TEST_CASE("Tokenizer: nested matches, captures and escapes inside a string/comme
 // so the tokenizer tests embed >= 0 before CompiledGrammar::Embed; Embed itself
 // now bounds-checks (an out-of-range index answers "unresolved" and reports
 // through ARC_ENSURE), and LinkGrammar no longer drops extra snapshots silently.
-TEST_CASE("CompiledGrammar::Embed: an out-of-range index is unresolved, never an out-of-bounds read", "[text-tokenizer]")
+TEST_CASE("LinkGrammar: more embed snapshots than embed names are reported and the extras dropped", "[text-tokenizer]")
 {
     ScopeTable scopes;
     const GrammarSnapshot inner = CompileTestGrammar(kBlockyGrammar, scopes, 1);
     // One embed name, three snapshots: LinkGrammar keeps the first (parallel to EmbedNames) and drops the rest.
+    // EXPECTED STDERR: the report fires inside ArcaneText.dll, beyond ArcaneAssertScope's reach (the scope hooks
+    // the test exe's handler), so the only sign of it is this case's "[critical] ... Grammar.cpp ... more embed
+    // snapshots than the grammar has embed names (extras dropped)" line on stderr.
     const GrammarSnapshot outer = CompileTestGrammar(R"({"format":"arcsyntax","version":1,"name":"Doc","scope":"text.doc",
         "patterns":[{"begin":"<<","end":">>","embed":"Blocky"}]})", scopes, 2, { inner, inner, inner });
     REQUIRE(outer->Rules().EmbedNames().size() == 1u);
     CHECK(outer->Embeds().size() == 1u);
     CHECK(outer->Embed(0) == inner);
+}
+
+TEST_CASE("CompiledGrammar::Embed: an out-of-range index is unresolved, never an out-of-bounds read", "[text-tokenizer]")
+{
+    ScopeTable scopes;
+    const GrammarSnapshot inner = CompileTestGrammar(kBlockyGrammar, scopes, 1);
+    const GrammarSnapshot outer = CompileTestGrammar(R"({"format":"arcsyntax","version":1,"name":"Doc","scope":"text.doc",
+        "patterns":[{"begin":"<<","end":">>","embed":"Blocky"}]})", scopes, 2, { inner });
+    REQUIRE(outer->Embeds().size() == 1u);
+    CHECK(outer->Embed(0) == inner);
     {
         ArcaneAssertScope guard;
         // Without the bounds check these index m_embeds[-1] and m_embeds[1].
         CHECK(outer->Embed(-1) == nullptr);
+        const int afterFirst = guard.Count();
         CHECK(outer->Embed(1) == nullptr);
         // ARC_ENSURE reports once per call site per process (AssertRoutingTest's
-        // LATCH NOTE); this case is the only out-of-range caller in this binary.
-        CHECK(guard.Count() >= 1);
+        // LATCH NOTE; Grammar.hpp's Embed names this case). The first call here
+        // reports at most once -- exactly once unless an earlier out-of-range
+        // caller already latched the site, so no exact count is order-safe -- and
+        // the second call at the same site never reports again.
+        CHECK(afterFirst <= 1);
+        CHECK(guard.Count() == afterFirst);
     }
 
     // A region without an embed (Blocky's string: embed == -1) tokenizes its

@@ -168,7 +168,10 @@ namespace Arcane::Text
         // `index` is a CompiledRule::embed, where -1 means "no embed": callers
         // test embed >= 0 first. An out-of-range index is a caller bug; it is
         // reported (ARC_ENSURE, once per call site) and answered as an
-        // unresolved embed instead of reading past the vector.
+        // unresolved embed instead of reading past the vector. The ARC_ENSURE
+        // below is ONE latched site: TokenizerTest's "CompiledGrammar::Embed: an
+        // out-of-range index is unresolved..." case is its only test caller, so a
+        // new out-of-range test elsewhere would silence that case's report.
         [[nodiscard]] const GrammarSnapshot& Embed(std::int32_t index) const
         {
             static const GrammarSnapshot unresolved;
