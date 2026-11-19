@@ -4,10 +4,12 @@
 // never shifted (search matches are not anchors).
 #include <catch2/catch_test_macros.hpp>
 #include <Arcane/Text/Core/SearchWorker.hpp>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <numeric>
 #include <string>
+#include <utility>
 
 using namespace Arcane::Text;
 using namespace std::chrono_literals;
@@ -284,7 +286,7 @@ TEST_CASE("SearchWorker: a Find submitted during a line-path Count completes fir
     std::uint64_t findTicket = 0;
     SearchJob find = Job(SearchJobKind::Find, s, Q("needle"));
     find.from = 0;
-    worker.SetSliceHookForTests(10, [&]
+    worker.SetSliceHookForTests(160, [&]
     {
         if (slices.fetch_add(1) == 0) findTicket = worker.Submit(find);
     });
@@ -316,7 +318,7 @@ TEST_CASE("SearchWorker: a parked Count is superseded by a newer Count and dropp
     SearchWorker worker;
     std::atomic<int> slices{ 0 };
     std::uint64_t newer = 0;
-    worker.SetSliceHookForTests(10, [&]
+    worker.SetSliceHookForTests(160, [&]
     {
         if (slices.fetch_add(1) == 0)
         {
@@ -336,7 +338,7 @@ TEST_CASE("SearchWorker: a parked Count is superseded by a newer Count and dropp
     CHECK_FALSE(worker.Poll().has_value());                      // the superseded Count never surfaces
 
     slices = 0;
-    worker.SetSliceHookForTests(10, [&]
+    worker.SetSliceHookForTests(160, [&]
     {
         if (slices.fetch_add(1) == 0)
         {
@@ -395,4 +397,80 @@ TEST_CASE("SearchWorker: a Count top-up for a multi-line or scoped query runs as
     r = Settle(worker);
     REQUIRE(r.has_value());
     CHECK(r->total == 2);                                        // "a" at 0 and 4 inside [0, 5)
+}
+
+// Fix round 2: a slice ends at the first row boundary at or past the byte budget. Twelve 10-byte rows (the last 9, no break):
+// a 25-byte budget takes 3 rows (30 bytes) per slice, 30 bytes also 3 (exactly at the boundary), 31
+// bytes 4 -- the hook runs between slices, so slices - 1 times.
+TEST_CASE("SearchWorker: a Count slice ends at the first row boundary at or past the byte budget", "[text-search]")
+{
+    std::string text;
+    for (int i = 0; i < 12; ++i) text += "abcneedle\n";             // 10 bytes per row
+    text.pop_back();                                               // no trailing empty 13th row
+    const RopeSnapshot s{ Rope::FromUtf8(text), 3 };
+    const std::array<std::pair<std::uint64_t, int>, 4> cases{ { { 25, 3 }, { 30, 3 }, { 31, 2 }, { 1u << 20, 0 } } };
+    for (const auto& [budget, between] : cases)
+    {
+        SearchWorker worker;
+        std::atomic<int> slices{ 0 };
+        worker.SetSliceHookForTests(budget, [&] { slices.fetch_add(1); });
+        worker.Submit(Job(SearchJobKind::Count, s, Q("needle")));
+        const auto r = Settle(worker);
+        INFO("budget " << budget);
+        REQUIRE(r.has_value());
+        CHECK(r->status == SearchStatus::Complete);
+        CHECK(r->total == 12);
+        CHECK(slices.load() == between);
+    }
+}
+
+// Fix round 2: rows longer than the budget still slice (one row per slice), so a long-line file
+// cannot hold a pending Find behind the whole Count; the sliced total, active index and histogram
+// equal an uninterrupted count's.
+TEST_CASE("SearchWorker: a long-line document slices one row at a time and counts the same", "[text-search]")
+{
+    std::string text;
+    for (int row = 0; row < 6; ++row)
+    {
+        for (int k = 0; k < 20; ++k) text += "xxxxxxxxxx needle ";       // 360 bytes, 20 matches per row
+        if (row < 5) text += '\n';                                // 6 rows, no trailing empty row
+    }
+    const RopeSnapshot s{ Rope::FromUtf8(text), 9 };
+    SearchJob count = Job(SearchJobKind::Count, s, Q("needle"));
+    count.hasCurrent = true;
+    count.current = s.rope.LineStart(4) + 11;                  // row 4's first match: index 4 * 20 + 1
+    count.buckets = 3;
+
+    SearchWorker reference;
+    std::atomic<int> referenceSlices{ 0 };
+    reference.SetSliceHookForTests(std::uint64_t(1) << 40, [&] { referenceSlices.fetch_add(1); });
+    reference.Submit(count);
+    const auto expected = Settle(reference);
+    REQUIRE(expected.has_value());
+    CHECK(referenceSlices.load() == 0);                        // uninterrupted: one slice
+    REQUIRE(expected->total == 120);
+    REQUIRE(expected->currentIndex == 81);
+
+    SearchWorker worker;
+    std::atomic<int> slices{ 0 };
+    std::uint64_t findTicket = 0;
+    SearchJob find = Job(SearchJobKind::Find, s, Q("needle"));
+    worker.SetSliceHookForTests(64, [&]                        // every row (361 bytes) exceeds the budget
+    {
+        if (slices.fetch_add(1) == 0) findTicket = worker.Submit(find);
+    });
+    const std::uint64_t countTicket = worker.Submit(count);
+    REQUIRE(worker.WaitIdle(5000ms));
+    const auto first = worker.Poll();
+    REQUIRE(first.has_value());
+    CHECK(first->kind == SearchJobKind::Find);                 // landed after the first one-row slice
+    CHECK(first->ticket == findTicket);
+    const auto second = worker.Poll();
+    REQUIRE(second.has_value());
+    CHECK(second->ticket == countTicket);
+    CHECK(second->status == SearchStatus::Complete);
+    CHECK(second->total == expected->total);
+    CHECK(second->currentIndex == expected->currentIndex);
+    CHECK(second->bucketCounts == expected->bucketCounts);
+    CHECK(slices.load() == 5);                                 // 6 rows, 6 slices, 5 gaps
 }

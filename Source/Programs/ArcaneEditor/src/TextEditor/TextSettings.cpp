@@ -160,6 +160,13 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(Keywords, "grammar picker file type association syntax language")
             ARC_REFLECT_ATTR(Tooltip, "Languages chosen in the status bar's language picker, remembered per file "
                                       "extension: .ext=Language;...")
+        ARC_REFLECT_FIELD(TextSettings, searchCountSliceBytes)
+            ARC_REFLECT_ATTR(DisplayName, "Match count slice (bytes)") ARC_REFLECT_ATTR(Category, "Search")
+            ARC_REFLECT_ATTR(Range, 4096.0, 268435456.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "find count total background worker slice latency large file")
+            ARC_REFLECT_ATTR(Tooltip, "How many bytes the background match count scans before it lets a waiting Find "
+                                      "Next, Replace All or select-all-matches run first. A slice always ends at a line "
+                                      "break, so one very long line is a slice of its own.")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);

@@ -65,6 +65,8 @@ namespace Arcane::Text
         std::uint64_t lineWindowBytes = 0;    // editor.text.longLineMaxBytes; 0 = never window
         std::uint64_t multilineMaxBytes = 0;  // editor.text.multilineSearchMaxMB, in bytes
         std::uint64_t maxMatches = 0;         // a caller's cap for Search(); 0 = none
+        std::uint64_t countSliceBytes = 0;    // editor.text.searchCountSliceBytes: SearchWorker's line-path Count
+                                              // slice; ends at the first row boundary at or past it; 0 = one row
     };
 
     struct SearchHit

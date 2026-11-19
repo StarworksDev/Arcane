@@ -5,7 +5,8 @@
 // histogram), finds the next match, and collects every match for Replace All
 // or matches -> cursors -- always on a RopeSnapshot, never the live buffer, so
 // a 400 MB log is searched while the user types. A newer job of a kind cancels
-// the older one; a long line-path Count yields between row slices to a pending
+// the older one; a long line-path Count yields between slices (a byte budget,
+// editor.text.searchCountSliceBytes, rounded up to a row boundary) to a pending
 // Find, so Find Next lands one frame later even mid-count. Every result carries the snapshot it ran on: the UI maps its
 // ranges forward through the edit log to the current version (D-R4, TE4-10;
 // spec s3.2: matches are never anchors). VisibleMatchCache is the per-frame
@@ -93,11 +94,13 @@ namespace Arcane::Text
         void CancelAll();
         bool WaitIdle(std::chrono::milliseconds timeout);   // tests and shutdown paths
 
-        // Tests only: rows per line-path Count slice (0 = the default) and a callback the worker thread
-        // runs between slices, with no lock held (it may Submit). A line-path Count (and top-up) parks
+        // Tests only: the line-path Count slice budget in bytes (0 = each job's limits.countSliceBytes) and
+        // a callback the worker thread runs between slices, with no lock held (it may Submit). A slice
+        // ends at the first row boundary at or past the budget, at least one row (a longer row is a
+        // slice of its own). A line-path Count (and top-up) parks
         // between slices while a Find / ReplaceAll / Cursors job is pending and resumes after it with its
         // progress and ticket; a multi-line Count runs unsliced (bounded by multilineMaxBytes).
-        void SetSliceHookForTests(std::uint32_t sliceRows, std::function<void()> betweenSlices);
+        void SetSliceHookForTests(std::uint64_t sliceBytes, std::function<void()> betweenSlices);
 
     private:
         struct Impl;

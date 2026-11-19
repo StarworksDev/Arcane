@@ -27,8 +27,17 @@ namespace Arcane::Text
             return { rope.LineStart(first), rope.LineEnd(lastRow) + 1 };
         }
 
-        ARC_CONSTANT("rows per line-path Count slice: between slices a pending Find / Replace All / Cursors job runs first (TE4-8 fix round 1), so F3 on a 400 MB log waits one slice, not the whole count")
-        constexpr std::uint32_t kCountSliceRows = 16384;
+        // The last row of the slice starting at `first`: the first row boundary at or past `sliceBytes`
+        // bytes (the row's line break included), never past `lastRow`, and always at least one row -- so a row
+        // longer than the budget is a slice of its own (TE4-8 fix round 2: a byte budget, not a row
+        // count, bounds how long a pending Find waits behind a Count on long-line files).
+        std::uint32_t SliceLastRow(const Rope& rope, std::uint32_t first, std::uint32_t lastRow, std::uint64_t sliceBytes)
+        {
+            if (sliceBytes == 0) return first;
+            const ByteOffset start = rope.LineStart(first);
+            if (sliceBytes >= rope.Size() - start) return lastRow;                 // the rest fits (no overflow)
+            return std::clamp(rope.OffsetToPoint(start + sliceBytes - 1).row, first, lastRow);   // the budget's last byte's row
+        }
 
         // A line-path Count's progress, carried across slices: when a higher-priority job is pending
         // the Count parks itself (same ticket) and resumes here after it.
@@ -50,12 +59,12 @@ namespace Arcane::Text
         // Scans rows [p.nextRow, last] of `snap` slice by slice. False = parked (yield() asked for it);
         // true = done, or stopped with p.out.status != Complete.
         bool ScanRows(const RopeSnapshot& snap, std::uint32_t last, const SearchJob& job, const std::atomic<bool>& cancel,
-                      CountProgress& p, std::uint32_t sliceRows, const std::function<bool()>& yield, const SearchHitFn& onHit)
+                      CountProgress& p, std::uint64_t sliceBytes, const std::function<bool()>& yield, const SearchHitFn& onHit)
         {
             const std::uint32_t lastRow = std::min(last, snap.rope.LineCount() - 1);
             while (p.nextRow <= lastRow)
             {
-                const std::uint32_t sliceLast = lastRow - p.nextRow < sliceRows ? lastRow : p.nextRow + sliceRows - 1;
+                const std::uint32_t sliceLast = SliceLastRow(snap.rope, p.nextRow, lastRow, sliceBytes);
                 p.out.status = TextSearch::ForEachMatch(snap, job.query, RowsWindow(snap.rope, p.nextRow, sliceLast), job.limits, &cancel,
                                                         onHit, &p.out.message);
                 if (p.out.status != SearchStatus::Complete) return true;
@@ -70,7 +79,7 @@ namespace Arcane::Text
         // matches on the touched rows now; the histogram and the active index adjusted the same way.
         // Across chained top-ups the histogram's placement drifts (the base buckets were scaled for the
         // base's row count; visual only, the sum is exact) until the next full count. False = parked.
-        bool RunTopUp(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint32_t sliceRows,
+        bool RunTopUp(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint64_t sliceBytes,
                       const std::function<bool()>& yield)
         {
             SearchJobResult& out = p.out;
@@ -92,7 +101,7 @@ namespace Arcane::Text
             };
             if (p.phase == 0)
             {
-                if (!ScanRows(job.base, job.baseLastRow, job, cancel, p, sliceRows, yield, [&](const SearchHit& h)
+                if (!ScanRows(job.base, job.baseLastRow, job, cancel, p, sliceBytes, yield, [&](const SearchHit& h)
                 {
                     ++p.dropped;
                     if (buckets > 0)
@@ -105,7 +114,7 @@ namespace Arcane::Text
                 p.nextRow = job.firstRow;
                 if (yield()) return false;
             }
-            if (!ScanRows(job.snapshot, job.lastRow, job, cancel, p, sliceRows, yield, [&](const SearchHit& h)
+            if (!ScanRows(job.snapshot, job.lastRow, job, cancel, p, sliceBytes, yield, [&](const SearchHit& h)
             {
                 ++p.added;
                 if (buckets > 0) ++out.bucketCounts[static_cast<std::size_t>(std::uint64_t{ h.row } * buckets / lines)];
@@ -132,9 +141,9 @@ namespace Arcane::Text
             return (m.begin >= vis.begin || m.end > vis.begin) && m.begin < vis.end;
         }
 
-        // A full Count. The line path runs in row slices (false = parked); a multi-line Count stays one
+        // A full Count. The line path runs in byte-budget slices of whole rows (false = parked); a multi-line Count stays one
         // unsliced pass (bounded by multilineMaxBytes: the materialized path refuses anything larger).
-        bool RunCount(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint32_t sliceRows,
+        bool RunCount(const SearchJob& job, const std::atomic<bool>& cancel, CountProgress& p, std::uint64_t sliceBytes,
                       const std::function<bool()>& yield)
         {
             const Rope& rope = job.snapshot.rope;
@@ -160,7 +169,7 @@ namespace Arcane::Text
                 if (job.wantVisible && TouchesVisible(h.range, visible)) out.visible.push_back(h.range);
                 return true;
             };
-            if (!job.query.multiline) return ScanRows(job.snapshot, lines - 1, job, cancel, p, sliceRows, yield, onHit);
+            if (!job.query.multiline) return ScanRows(job.snapshot, lines - 1, job, cancel, p, sliceBytes, yield, onHit);
             out.status = TextSearch::ForEachMatch(job.snapshot, job.query, ByteRange{ 0, rope.Size() + 1 }, job.limits, &cancel, onHit,
                                                   &out.message);
             return true;
@@ -169,7 +178,7 @@ namespace Arcane::Text
         // Runs `job` into `out`; a Count resumes from and records into `p`. False = a sliced Count parked
         // itself for a higher-priority job (`p` holds its progress); true = `out` is final.
         bool RunSearchJob(const SearchJob& job, std::uint64_t ticket, const std::atomic<bool>& cancel, CountProgress& p,
-                          std::uint32_t sliceRows, const std::function<bool()>& yield, SearchJobResult& out)
+                          std::uint64_t sliceBytes, const std::function<bool()>& yield, SearchJobResult& out)
         {
             if (!job.query.Valid())
             {
@@ -182,7 +191,7 @@ namespace Arcane::Text
                 switch (job.kind)
                 {
                 case SearchJobKind::Count:
-                    if (!(IsTopUp(job) ? RunTopUp(job, cancel, p, sliceRows, yield) : RunCount(job, cancel, p, sliceRows, yield)))
+                    if (!(IsTopUp(job) ? RunTopUp(job, cancel, p, sliceBytes, yield) : RunCount(job, cancel, p, sliceBytes, yield)))
                         return false;
                     out = std::move(p.out);
                     break;
@@ -225,7 +234,7 @@ namespace Arcane::Text
         std::uint64_t nextTicket = 1;
         bool busy = false;
         bool stop = false;                               // set by the ServiceThread's wake callback, under `mutex`
-        std::uint32_t sliceRows = kCountSliceRows;       // SetSliceHookForTests may lower it
+        std::uint64_t sliceBytesForTests = 0;            // SetSliceHookForTests; 0 = the job's limits.countSliceBytes
         std::function<void()> betweenSlices;             // tests only
         // docs/onboarding.md: no ad-hoc std::thread. A count of a 400 MB log runs for seconds, so it
         // must not occupy a JobSystem worker (ServiceThread.hpp: JobSystem workers never block); the
@@ -260,11 +269,11 @@ namespace Arcane::Text
                 auto cancel = std::make_shared<std::atomic<bool>>(false);
                 running[kind] = cancel;
                 busy = true;
-                const std::uint32_t rows = std::max<std::uint32_t>(sliceRows, 1);
+                const std::uint64_t sliceBytes = sliceBytesForTests != 0 ? sliceBytesForTests : job.job.limits.countSliceBytes;
                 const std::function<void()> hook = betweenSlices;
                 lock.unlock();
                 SearchJobResult result;
-                const bool finished = RunSearchJob(job.job, job.ticket, *cancel, job.progress, rows,
+                const bool finished = RunSearchJob(job.job, job.ticket, *cancel, job.progress, sliceBytes,
                                                    [this, &hook] { return ShouldYield(hook); }, result);
                 lock.lock();
                 running[kind].reset();
@@ -338,10 +347,10 @@ namespace Arcane::Text
         m_impl->idle.notify_all();                                   // a dropped pending job may leave the worker idle
     }
 
-    void SearchWorker::SetSliceHookForTests(std::uint32_t sliceRows, std::function<void()> betweenSlices)
+    void SearchWorker::SetSliceHookForTests(std::uint64_t sliceBytes, std::function<void()> betweenSlices)
     {
         std::lock_guard lock(m_impl->mutex);
-        m_impl->sliceRows = sliceRows == 0 ? kCountSliceRows : sliceRows;
+        m_impl->sliceBytesForTests = sliceBytes;
         m_impl->betweenSlices = std::move(betweenSlices);
     }
 

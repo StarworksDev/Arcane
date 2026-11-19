@@ -80,3 +80,18 @@ TEST_CASE("sweep: ToSyntaxLimits converts units and honours a non-default value"
     CVarRegistry::Get().PublishImmediate();
     CHECK(Editor::ToSyntaxLimits(Settings<Editor::TextSettings>()).syntaxMaxBytes == 8ull << 20);
 }
+
+// TE4-8 fix round 2: the find worker's Count slice is a byte budget, a Dev row. The default is
+// PROVISIONAL (reasoned, not measured); TE6-19/20 measure it in Release and update this case.
+TEST_CASE("sweep: editor.text.searchCountSliceBytes is a provisional Dev byte budget", "[sweep][text]")
+{
+    const Editor::TextSettings s{};
+    CHECK(s.searchCountSliceBytes == 1048576u);
+    Test::RequireDefault("editor.text.searchCountSliceBytes", CVarValue::UInt32(1048576));
+    if (Test::InThisBuild("editor.text.searchCountSliceBytes"))
+    {
+        const auto e = CVarRegistry::Get().Explain("editor.text.searchCountSliceBytes");
+        REQUIRE(e.has_value());
+        CHECK(HasFlag(e->flags, CVarFlags::Dev));
+    }
+}

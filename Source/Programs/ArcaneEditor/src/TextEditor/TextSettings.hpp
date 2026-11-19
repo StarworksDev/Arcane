@@ -82,6 +82,10 @@ namespace Arcane::Editor
         std::uint32_t regexDepthLimit        = 10000;
         std::uint32_t bracketScanMaxLines    = 10000;
         std::string   languageByExtension;   // ".cfg=INI;.txt=Markdown" (Text::ParseLanguageOverrides)
+        // TE4-8 fix round 2: SearchWorker's line-path Count slice (Text::SearchLimits::countSliceBytes;
+        // SearchLimitsFromSettings, TE4-11, maps it). PROVISIONAL 1 MiB: reasoned, not measured -- the
+        // Release 400 MB / 16 ms measurement is TE6-19/20.
+        std::uint32_t searchCountSliceBytes  = 1048576;
     };
 
     // editor.text.* -> the syntax engine's plain limits (MB -> bytes, ms -> us).
