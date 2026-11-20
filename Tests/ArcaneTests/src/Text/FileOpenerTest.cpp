@@ -346,7 +346,7 @@ TEST_CASE("FileOpener: non-ASCII and invalid-byte extension keys refresh without
 {
     Arcane::Editor::DiagnosticStore store;
     store.InstallAsEngineSink();
-    Arcane::Test::ScopedCodeRung map("editor.files.openWith", CVarValue::String(".Ã©=dedicated;.ÿ=dedicated"));
+    Arcane::Test::ScopedCodeRung map("editor.files.openWith", CVarValue::String(".\xC3\xA9" "=dedicated;.\xFF" "=dedicated"));
     Recorder rec;
     rec.dedicated = false;
     FileOpener files(rec.Backends());

@@ -185,6 +185,12 @@ namespace Arcane::Editor
                 *note = "Not saved: invalid custom program id '" + opener->custom + "'.";
             return false;   // nothing is written: no User/EditorUser layer is materialised
         }
+        if (!Openers::IsValidOpenWithKey(key))
+        {
+            if (note)
+                *note = "Not saved: " + std::string(key) + " is not a valid file type key";
+            return false;   // nothing is written
+        }
         if (note)
             note->clear();
         return WriteFilesSetting("openWith", Openers::SetOpenWith(Openers::FormatOpenWith(CurrentOpenWith()), key, opener), note);

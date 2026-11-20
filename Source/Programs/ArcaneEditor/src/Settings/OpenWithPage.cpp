@@ -157,7 +157,8 @@ namespace Arcane::Editor
         const FilesSettingsText next = RemoveCustomEditor(text, id);
         // The entries that named the program go first; the program only once
         // that took, so no custom:<id> entry is left dangling.
-        if (!WritePageSetting(state, "openWith", next.openWith))
+        // A no-op write is skipped: an outranked rung would refuse it and block the removal.
+        if (next.openWith != text.openWith && !WritePageSetting(state, "openWith", next.openWith))
             return false;
         return WritePageSetting(state, "customEditors", next.customEditors);
     }
@@ -187,7 +188,7 @@ namespace Arcane::Editor
                 ImGui::TextUnformatted(row.label.c_str());
                 ImGui::TableNextColumn();
                 const bool offerDedicated = row.key == O::kGroupAsset ||
-                    (!row.isGroup && st.hasDedicatedEditor && st.hasDedicatedEditor(std::filesystem::path(L"x" + O::Utf8ToWide(row.key))));
+                    (!row.isGroup && st.hasDedicatedEditor && st.hasDedicatedEditor(O::PathFromUtf8("x" + row.key)));
                 ImGui::SetNextItemWidth(-1.0f);
                 if (ImGui::BeginCombo("##opener", OpenerLabel(row.opener, customs.editors).c_str()))
                 {
@@ -214,6 +215,10 @@ namespace Arcane::Editor
             st.newExtension[0] = '\0';
         }
         ImGui::EndDisabled();
+        if (!O::IsValidOpenWithKey(newExt) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+            ImGui::SetTooltip("%s", newExt.empty() ? "Type an extension (for example .cpp) to add a file type."
+                                                   : "That is not a usable file type: it needs at least two characters "
+                                                     "and no spaces, ';', '=', '/' or '\\'.");
 
         if (!st.lastNote.empty())
             ImGui::TextColored(Theme::kWarning, "%s", st.lastNote.c_str());

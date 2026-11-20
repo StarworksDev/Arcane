@@ -88,7 +88,8 @@ TEST_CASE("OpenWith map: Set replaces in place, appends, removes", "[text-opener
     const std::string base(kDefaultOpenWith);
     CHECK(SetOpenWith(base, "CPP", OpenerId::ArcaneText()) == base + ";.cpp=arcaneText");
     CHECK(SetOpenWith(base, "source", OpenerId::ArcaneText()) == "source=arcaneText;text=arcaneText;asset=dedicated");
-    CHECK(SetOpenWith(base, "text", std::nullopt) == "source=visualStudio;asset=dedicated");
+    // Explicit base: kDefaultOpenWith names a different source opener off Windows.
+    CHECK(SetOpenWith("source=visualStudio;text=arcaneText;asset=dedicated", "text", std::nullopt) == "source=visualStudio;asset=dedicated");
     CHECK(SetOpenWith("", ".md", OpenerId::Custom("vscode")) == ".md=custom:vscode");
 }
 

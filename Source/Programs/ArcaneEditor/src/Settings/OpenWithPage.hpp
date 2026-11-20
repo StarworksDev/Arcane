@@ -68,7 +68,8 @@ namespace Arcane::Editor
     // <projectRoot or C:\Project>\Source\Example.cpp, line 42, column 7.
     [[nodiscard]] Openers::TemplateContext PreviewContext(const std::filesystem::path& projectRoot,
                                                           const std::filesystem::path& solution);
-    // The Browse... answer: set the exe of the entry `state.browseFor` names. False when it is gone.
+    // The Browse... answer: set the exe of the entry `state.browseFor` names. False when it is gone,
+    // or when the save was refused or outranked (the note is in state.lastNote).
     bool ApplyBrowsedProgram(OpenWithPageState& state, const std::string& exePath);
 
     // Every page write goes through these: the registry's refusal or "a stronger
