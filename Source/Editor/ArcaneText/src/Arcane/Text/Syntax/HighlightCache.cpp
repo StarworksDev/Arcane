@@ -179,13 +179,6 @@ namespace Arcane::Text
             ++m_stats.resultsDiscarded;   // another session, another grammar: its StateIds mean nothing here
             return;
         }
-        // The worker never calls a sink (TE3-15 review, Important 1): its reports are forwarded here, on
-        // the UI thread, for a result of the cache's own grammar and session.
-        if (m_services.problems)
-        {
-            for (const SyntaxProblem& p : result.problems)
-                m_services.problems->RegexLimitHit(*p.grammar, p.ruleIndex, p.which);
-        }
         std::span<const EditLogEntry> edits;
         if (result.version < m_syncedVersion)
         {
@@ -195,6 +188,14 @@ namespace Arcane::Text
                 ++m_stats.resultsDiscarded;   // the log no longer reaches back to the result's version
                 return;
             }
+        }
+        // The worker never calls a sink (TE3-15 review, Important 1): its reports are forwarded here, on
+        // the UI thread, for a result of the cache's own grammar and session -- and only once the result is
+        // known to be applied, so a discarded result (any reason above) reports nothing.
+        if (m_services.problems)
+        {
+            for (const SyntaxProblem& p : result.problems)
+                m_services.problems->RegexLimitHit(*p.grammar, p.ruleIndex, p.which);
         }
         if (!result.rows.empty()) m_lastJobRows = static_cast<std::uint32_t>(result.rows.size());
         std::optional<std::uint32_t> last;   // last stored row of the current contiguous block

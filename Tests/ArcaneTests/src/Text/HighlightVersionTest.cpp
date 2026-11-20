@@ -2,6 +2,8 @@
 
 #include "Helpers/TextGrammarFixtures.hpp"
 #include "Helpers/TextHighlightFixtures.hpp"
+#include <Arcane/Text/Core/Selection.hpp>
+#include <Arcane/Text/Core/TextBuffer.hpp>
 #include <Arcane/Text/Syntax/HighlightCache.hpp>
 #include <Arcane/Text/Syntax/HighlightWorker.hpp>
 
@@ -303,14 +305,17 @@ TEST_CASE("Version discipline: rows below a deletion are applied shifted UP once
     text.Replace({ text.RowEnd(29), text.RowEnd(32) }, "");   // rows 30..32 deleted: a negative rowDelta
     REQUIRE(text.Rows() == 297u);
     exec.RunNext();
-    cache.BeginFrame(0, 99);
+    cache.BeginFrame(0, 49);                               // the next job reaches row 100 at most
     CHECK(cache.Frontier() == 29u);                        // the edited row waits for the frontier work
     CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));
     REQUIRE(exec.Pending() == 1u);
     CHECK(exec.Job(0).startRow == 29u);
+    CHECK(exec.Job(0).endRow <= 100u);
+    const std::uint64_t fromWorker = cache.Stats().rowsFromWorker;
     exec.RunNext();                                        // re-tokenizes 29, converges at 30 (old 33)
-    cache.BeginFrame(0, 99);
-    CHECK(cache.Frontier() >= 196u);                       // old rows 33..199 kept at 30..196
+    cache.BeginFrame(0, 49);
+    CHECK(cache.Stats().rowsFromWorker - fromWorker <= 2u);   // the second job stopped at convergence...
+    CHECK(cache.Frontier() >= 196u);                       // ...so rows past its reach are old 33..199 kept at 30..196
     CHECK(cache.Peek(150) != nullptr);
     CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));
 }
@@ -387,11 +392,10 @@ TEST_CASE("Limits: a resumed partial row is handed to the worker with the cache'
     exec.RunNext();
     cache.BeginFrame(0, cache.RowCount() - 1);
     REQUIRE(exec.Pending() == 1u);
-    if (exec.Job(0).resume)
-    {
-        CHECK(sameResultLimits(exec.Job(0).limits, l));
-        CHECK(exec.Job(0).limits.tokenizeLineBudgetUs == 60u);
-    }
+    REQUIRE(exec.Job(0).resume.has_value());               // the dense row is still partial: this half is not vacuous
+    CHECK(exec.Job(0).startRow == 10u);
+    CHECK(sameResultLimits(exec.Job(0).limits, l));
+    CHECK(exec.Job(0).limits.tokenizeLineBudgetUs == 60u);
 
     // A change to what rows hold resets first: no partial row ever crosses into other limits.
     SyntaxLimits cap = budget;
@@ -457,6 +461,54 @@ TEST_CASE("Problems: a discarded result's reports are not forwarded", "[text-hig
     exec.RunNext();
     cache.BeginFrame(0, 0);
     CHECK(sink.hits.size() == 1u);                         // the current epoch's report arrives
+}
+
+TEST_CASE("Problems: a result discarded because the edit log no longer reaches its version reports nothing", "[text-highlight][text-worker]")
+{
+    ScopeTable scopes;
+    const GrammarSnapshot g = CompileTestGrammar(kBadGrammar, scopes);
+    MatchScratch ui{ RegexLimits{} };
+    ThreadRecordingSink sink;
+    ManualHighlightExecutor exec;
+    TextBuffer buffer(Rope::FromUtf8(std::string(40, 'a') + "b 34\n12"));
+    BufferHighlightText text(buffer);
+    SyntaxLimits l = WorkerOnly();
+    l.regex.matchLimit = 5000;                             // row 0 hits it
+    HighlightCache::Services s;
+    s.uiScratch = &ui;
+    s.executor = &exec;
+    s.problems = &sink;
+    HighlightCache cache(text, g, s, l);
+    cache.BeginFrame(0, 1);
+    REQUIRE(exec.Pending() == 1u);                         // held: it runs on version 0
+    SelectionSet sels;
+    const std::vector<EditOp> ops{ EditOp{ ByteRange{ 45, 45 }, "1" } };   // row 1 only
+    const auto edit = [&](int n) {
+        for (int i = 0; i < n; ++i)
+        {
+            buffer.BeginTransaction(sels);
+            buffer.Edit(ops);
+            buffer.EndTransaction(sels);
+        }
+    };
+    edit(5000);
+    cache.BeginFrame(0, 1);                                // the cache syncs to 5000 (covered)
+    const std::uint64_t synced = cache.SyncedVersion();
+    const std::uint64_t resets = cache.Stats().resets;
+    edit(5000);                                            // TE1 trims at 2 x 4096: version 0 falls out, `synced` stays covered
+    REQUIRE_FALSE(buffer.EditLogCovers(0));
+    REQUIRE(buffer.EditLogCovers(synced));
+    exec.RunNext();
+    cache.BeginFrame(0, 1);
+    CHECK(cache.Stats().resets == resets);                 // the cache's own sync was covered...
+    CHECK(cache.Stats().resultsDiscarded == 1u);           // ...the result's version was not
+    CHECK(cache.Stats().resultsApplied == 0u);
+    CHECK(sink.hits.empty());                              // a discarded result reports nothing
+    REQUIRE(exec.Pending() == 1u);
+    exec.RunNext();
+    cache.BeginFrame(0, 1);
+    CHECK(cache.Stats().resultsApplied == 1u);
+    CHECK(sink.hits.size() == 1u);                         // the current result's report arrives
 }
 
 TEST_CASE("Urgent: a frame in which Line() refused a visible row makes the next job urgent", "[text-highlight][text-worker]")
@@ -533,10 +585,13 @@ TEST_CASE("ThreadedHighlightExecutor: while a job runs, queued urgent jobs overt
         return now += 10;
     });
     exec.Submit(makeJob(1, false));
+    bool sawStart = false;
     {
         std::unique_lock lock(m);
-        cv.wait(lock, [&] { return started; });
+        sawStart = cv.wait_for(lock, std::chrono::seconds(10), [&] { return started; });
+        if (!sawStart) released = true;                    // a late clock read must not block the worker's join
     }
+    REQUIRE(sawStart);                                     // never hang the suite if the worker never reads the clock
     exec.Submit(makeJob(2, false));
     exec.Submit(makeJob(3, true));
     exec.Submit(makeJob(4, false));
