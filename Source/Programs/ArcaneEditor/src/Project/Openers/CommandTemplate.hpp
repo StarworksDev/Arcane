@@ -55,6 +55,9 @@ namespace Arcane::Editor::Openers
     [[nodiscard]] std::wstring Utf8ToWide(std::string_view utf8);
     [[nodiscard]] std::string WideToUtf8(std::wstring_view wide);
     [[nodiscard]] std::string PathUtf8(const std::filesystem::path& path);
+    // A path from UTF-8 with no std::filesystem string conversion on POSIX
+    // (the bytes are taken as given); never throws.
+    [[nodiscard]] std::filesystem::path PathFromUtf8(std::string_view utf8);
 
     namespace Detail
     {

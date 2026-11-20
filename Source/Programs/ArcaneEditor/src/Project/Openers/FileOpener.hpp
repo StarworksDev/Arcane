@@ -82,7 +82,7 @@ namespace Arcane::Editor::Openers
         bool offerArcaneText = false;   // a text file, and the failed opener was not the Arcane Text Editor
     };
 
-    // "Arcane Text Editor", "Visual Studio", "the system default program",
+    // "the Arcane Text Editor", "Visual Studio", "the system default program",
     // "its Arcane editor", or a custom entry's name ("custom:<id>" when unknown).
     [[nodiscard]] std::string OpenerName(const OpenerId& opener, std::span<const CustomEditor> customs);
 

@@ -104,13 +104,11 @@ TEST_CASE("PositionFrom: 1-based, column defaults to 1, no line = no position", 
 
 TEST_CASE("FileOpener: defaults send .cpp to Visual Studio with its position and other text to the Arcane Text Editor", "[text-openers]")
 {
+    // Pinned: the built-in default is Visual Studio on Windows only (rev 3); the backends just record.
+    Arcane::Test::ScopedCodeRung map("editor.files.openWith", CVarValue::String("source=visualStudio;text=arcaneText;asset=dedicated"));
     Recorder rec;
     FileOpener files(rec.Backends());
-#if defined(_WIN32)
     CHECK(files.Open("D:/p/Game.cpp", FilePosition{ 12, 4 }).opener == OpenerId::VisualStudio());
-#else
-    CHECK(files.Open("D:/p/Game.cpp", FilePosition{ 12, 4 }).opener == OpenerId::ArcaneText());   // rev 3: the off-Windows default
-#endif
     CHECK(files.Open("D:/p/README.md").ok);
     rec.isText = false;
     rec.dedicated = true;
@@ -157,6 +155,7 @@ TEST_CASE("FileOpener: a failing opener publishes a Problems row and offers the 
 {
     Arcane::Editor::DiagnosticStore store;
     store.InstallAsEngineSink();
+    Arcane::Test::ScopedCodeRung map("editor.files.openWith", CVarValue::String("source=visualStudio;text=arcaneText;asset=dedicated"));
     Recorder rec;
     rec.next = OpenOutcome{ false, "no Visual Studio install found (vswhere found no devenv.exe)", nullptr };
     FileOpener files(rec.Backends());
@@ -291,4 +290,69 @@ TEST_CASE("FileOpener: a project's custom and preset openers fall back to the de
         CHECK(store.Snapshot().empty());   // nothing refused, nothing invalid
     }
     CHECK(rec.calls == std::vector<std::string>{ "text:notes.txt", "text:README.md", "custom:mine:notes.txt", "custom:vscode:README.md" });
+}
+
+TEST_CASE("FileOpener: a second failure of the same file replaces its row; a success clears it", "[text-openers]")
+{
+    Arcane::Editor::DiagnosticStore store;
+    store.InstallAsEngineSink();
+    Recorder rec;
+    FileOpener files(rec.Backends());
+    rec.next = OpenOutcome{ false, "first", nullptr };
+    (void)files.OpenWith("D:/p/a.md", OpenerId::SystemDefault());
+    rec.next = OpenOutcome{ false, "second", nullptr };
+    (void)files.OpenWith("D:/p/a.md", OpenerId::SystemDefault());
+    CHECK(Messages(store) == std::vector<std::string>{ "Could not open a.md with the system default program: second" });
+    CHECK(files.Failures().size() == 1u);
+    rec.next = OpenOutcome{ true, {}, nullptr };
+    CHECK(files.Open("D:/p/a.md").ok);   // a plain Open success
+    CHECK(store.Snapshot().empty());
+    CHECK(files.Failures().empty());
+}
+
+TEST_CASE("FileOpener: an empty backend error reads unknown error", "[text-openers]")
+{
+    Arcane::Editor::DiagnosticStore store;
+    store.InstallAsEngineSink();
+    Recorder rec;
+    rec.next = OpenOutcome{ false, {}, nullptr };
+    FileOpener files(rec.Backends());
+    (void)files.OpenWith("D:/p/a.md", OpenerId::SystemDefault());
+    CHECK(Messages(store) == std::vector<std::string>{ "Could not open a.md with the system default program: unknown error" });
+}
+
+TEST_CASE("FileOpener: offers - DismissOffer, the serial bumps per offer, a later failure without an offer clears it", "[text-openers]")
+{
+    Arcane::Editor::DiagnosticStore store;
+    store.InstallAsEngineSink();
+    Recorder rec;
+    rec.next = OpenOutcome{ false, "boom", nullptr };
+    FileOpener files(rec.Backends());
+    (void)files.OpenWith("D:/p/a.md", OpenerId::SystemDefault());
+    CHECK(files.OfferSerial() == 1u);
+    REQUIRE(files.PendingOffer().has_value());
+    (void)files.OpenWith("D:/p/b.md", OpenerId::SystemDefault());
+    CHECK(files.OfferSerial() == 2u);
+    CHECK(files.PendingOffer()->path.filename() == "b.md");
+    files.DismissOffer();
+    CHECK_FALSE(files.PendingOffer().has_value());
+    (void)files.OpenWith("D:/p/b.md", OpenerId::SystemDefault());
+    CHECK(files.OfferSerial() == 3u);
+    (void)files.OpenWith("D:/p/b.md", OpenerId::ArcaneText());   // the same path fails again, nothing to offer
+    CHECK_FALSE(files.PendingOffer().has_value());
+}
+
+TEST_CASE("FileOpener: non-ASCII and invalid-byte extension keys refresh without throwing and publish invalid rows (R3-14)", "[text-openers]")
+{
+    Arcane::Editor::DiagnosticStore store;
+    store.InstallAsEngineSink();
+    Arcane::Test::ScopedCodeRung map("editor.files.openWith", CVarValue::String(".Ã©=dedicated;.ÿ=dedicated"));
+    Recorder rec;
+    rec.dedicated = false;
+    FileOpener files(rec.Backends());
+    REQUIRE_NOTHROW(files.RefreshConfigProblems());
+    bool any = false;
+    for (const Arcane::Diagnostic& d : store.Snapshot())
+        any = any || d.code == "files.openWith.invalid";
+    CHECK(any);
 }

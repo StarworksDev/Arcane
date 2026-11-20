@@ -62,16 +62,16 @@ namespace Arcane::Editor::Openers
             return Utf8ToWide(p.native());
 #endif
         }
+    }
 
-        // A path from UTF-8 with no std::filesystem conversion on POSIX.
-        std::filesystem::path PathFromUtf8(std::string_view utf8)
-        {
+    // A path from UTF-8 with no std::filesystem conversion on POSIX.
+    std::filesystem::path PathFromUtf8(std::string_view utf8)
+    {
 #ifdef _WIN32
-            return std::filesystem::path(Utf8ToWide(utf8));
+        return std::filesystem::path(Utf8ToWide(utf8));
 #else
-            return std::filesystem::path(std::string(utf8));   // native bytes as given
+        return std::filesystem::path(std::string(utf8));   // native bytes as given
 #endif
-        }
     }
 
     std::wstring Utf8ToWide(std::string_view utf8)

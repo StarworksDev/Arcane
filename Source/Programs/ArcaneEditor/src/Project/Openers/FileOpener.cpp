@@ -129,7 +129,7 @@ namespace Arcane::Editor::Openers
                 invalid("editor.files.openWith: " + entry + ": a " + (e.key == kGroupSource ? "C or C++ source" : "text") +
                         " file has no Arcane editor (use asset=dedicated)");
             else if (e.opener.kind == OpenerKind::Dedicated && e.key.starts_with('.') &&
-                     !(m_backends.hasDedicatedEditor && m_backends.hasDedicatedEditor(std::filesystem::path(Utf8ToWide("x" + e.key)))))
+                     !(m_backends.hasDedicatedEditor && m_backends.hasDedicatedEditor(PathFromUtf8("x" + e.key))))
                 invalid("editor.files.openWith: " + entry + ": no Arcane editor opens " + e.key + " files");
         }
         return out;
@@ -205,7 +205,11 @@ namespace Arcane::Editor::Openers
 
     void FileOpener::NoteFailure(OpenFailure failure)
     {
+        if (failure.error.empty())
+            failure.error = "unknown error";
         std::erase_if(m_failures, [&](const OpenFailure& f) { return SamePath(f.path, failure.path); });
+        if (!failure.offerArcaneText && m_offer && SamePath(m_offer->path, failure.path))
+            m_offer.reset();   // the same file failed again with nothing to offer
         if (failure.offerArcaneText)
         {
             m_offer = failure;
