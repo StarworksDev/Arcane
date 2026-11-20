@@ -320,6 +320,39 @@ TEST_CASE("Version discipline: rows below a deletion are applied shifted UP once
     CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));
 }
 
+TEST_CASE("Version discipline: a held stale block is re-verified after the frontier consumed an edit's checkpoint and moved back", "[text-highlight][text-worker]")
+{
+    // TE3-17 review I1: the block-first checkpoint in ApplyResult is what keeps J's stale rows 3..7 from
+    // turning ready once the frontier walks past row 2 again.
+    Env e;
+    ManualHighlightExecutor exec;
+    FakeHighlightText text(Lines(8, "n = 1"));
+    HighlightCache cache(text, e.grammar, e.Services(&exec), WorkerOnly());
+    cache.BeginFrame(0, 7);
+    REQUIRE(exec.Pending() == 1u);                         // J: every row, from version 0
+    CHECK(exec.Job(0).startRow == 0u);
+    CHECK(exec.Job(0).endRow == 8u);
+    text.Insert(text.RowStart(2), "/*");                   // rows 2.. are now a comment
+    SyntaxLimits catchUp = WorkerOnly();
+    catchUp.syncCatchUpLines = 1000;                       // budget only: no reset
+    const std::uint64_t resets = cache.Stats().resets;
+    cache.SetLimits(catchUp);
+    REQUIRE(cache.Stats().resets == resets);
+    cache.BeginFrame(0, 7);
+    for (std::uint32_t row = 0; row < 8; ++row) (void)cache.Line(row);
+    REQUIRE(cache.Frontier() > 3u);                        // the UI consumed the edit's first-after checkpoint
+    CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));
+    text.Insert(text.RowStart(0), " ");                    // an edit above: the frontier moves back to row 0
+    exec.RunNext();                                        // J ran on version 0: rows 3..7 in the root state, stale
+    cache.SetLimits(WorkerOnly());
+    cache.BeginFrame(0, 7);
+    CHECK(cache.Stats().resultsApplied == 1u);
+    CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));
+    for (int i = 0; i < 20 && cache.Frontier() < cache.RowCount(); ++i) { exec.RunAll(); cache.BeginFrame(0, 7); }
+    CHECK(cache.Frontier() == cache.RowCount());
+    CHECK(ReadyRowsMatchFull(cache, text, *e.grammar, 0));   // rows 3..7 are comment rows, not J's
+}
+
 TEST_CASE("Version discipline: a result of an older epoch with the SAME grammar is discarded at apply time", "[text-highlight][text-worker]")
 {
     Env e;

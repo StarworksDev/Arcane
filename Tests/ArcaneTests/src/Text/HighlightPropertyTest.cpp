@@ -126,7 +126,7 @@ TEST_CASE("Highlight property: after random edits, held/stale worker slices and 
         const int steps = Any(rc::gen::inRange(1, 30));
         for (int step = 0; step < steps; ++step)
         {
-            switch (Any(rc::gen::inRange(0, 9)))
+            switch (Any(rc::gen::inRange(0, 10)))
             {
                 case 0:   // an edit
                     RandomEdit(text);
@@ -208,16 +208,50 @@ TEST_CASE("Highlight property: after random edits, held/stale worker slices and 
                           // and every in-flight worker result from before it is discarded at apply
                     text.ForgetLog();
                     break;
+                case 9:   // TE3-17 review I1: a held stale block applied after the frontier consumed an edit's first-after
+                {         // checkpoint and a later edit above moved it back -- the block's first row must be re-verified
+                    SyntaxLimits whole = l;
+                    whole.highlightFrameBudgetUs = 0;   // budget only (no reset): job J covers the whole buffer
+                    whole.tokenizeLineBudgetUs = 0;
+                    cache.SetLimits(whole);
+                    for (int i = 0; i < 64; ++i)       // nothing in flight, so the frame below submits J
+                    {
+                        exec.RunAll();
+                        cache.BeginFrame(0, 0);
+                        if (exec.Pending() == 0) break;
+                    }
+                    if (exec.Pending() != 0) { cache.SetLimits(l); break; }
+                    if (text.Rows() < 3) text.Append("\n\n");
+                    text.ForgetLog();
+                    cache.BeginFrame(0, text.Rows() - 1);   // the gap resets the cache; J is held over every row (no Line())
+                    const std::uint32_t r = Any(rc::gen::inRange<std::uint32_t>(1, text.Rows()));
+                    text.Insert(text.RowStart(r), Any(rc::gen::element<std::string>("\"", "/*")));   // rows below r change state
+                    whole.syncCatchUpLines = 1u << 20;   // budget only: the UI catches up past r + 1
+                    whole.syncCatchUpBudgetUs = 0;
+                    cache.SetLimits(whole);
+                    for (int i = 0; i < 64 && cache.Frontier() <= r + 1; ++i)
+                    {
+                        cache.BeginFrame(0, text.Rows() - 1);
+                        for (std::uint32_t row = 0; row < text.Rows(); ++row) (void)cache.Line(row);
+                    }
+                    text.Insert(text.RowStart(0), " ");   // a neutral edit above: the frontier moves back to row 0
+                    exec.RunNext();                         // J, from before both edits
+                    cache.SetLimits(l);
+                    cache.BeginFrame(0, 0);                 // J's rows are applied, mapped forward
+                    break;
+                }
             }
             if (cache.SyncedVersion() == text.Version())   // comparable only once the cache has seen the edits
                 RC_ASSERT(ReadyRowsMatchFull(cache, text, *g, l.longLineMaxBytes, l.regex));   // never stale, never partial
         }
 
         // Drive to completion and compare every row -- the rows that were partial along the way included.
-        // A 1 us budget moves a job one slice at a time, hence the generous bound. The frame comes BEFORE the
+        // A 1 us budget moves a job one slice at a time, so the bound scales with the text: every round
+        // finishes at least a slice, twice over for slack. The frame comes BEFORE the
         // frontier test: if the last step was an edit, only BeginFrame's Sync shows it (a cache that was complete
         // before that edit still reports Frontier() == RowCount() until then).
-        for (int i = 0; i < 2000; ++i)
+        const std::size_t driveRounds = 2 * (text.Text().size() + text.Rows()) + 16;
+        for (std::size_t i = 0; i < driveRounds; ++i)
         {
             cache.BeginFrame(0, text.Rows() - 1);
             if (cache.Frontier() == cache.RowCount()) break;
