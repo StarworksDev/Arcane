@@ -154,6 +154,15 @@ namespace Arcane
         // reason feeds Edit > "Can't undo after: <reason>" (spec s3.3(d), UE
         // ET:1490-1496) and lasts until the next Clear.
         void Clear(std::string reason);
+
+        // Removes every EXPIRED, NON-SCENE transaction from both stacks,
+        // wherever it sits (Undo/Redo only discard expired entries from the
+        // top). Text editor spec s5.4: a dedicated editor that reloads its
+        // asset under a clean working copy re-mints its anchor and prunes
+        // here, so no pre-reload step survives anywhere in the history.
+        // Scene steps are never touched, so SceneStateId() is unchanged.
+        // Returns the number removed.
+        std::size_t PruneExpired();
         [[nodiscard]] const std::string& ClearedReason() const noexcept { return m_clearedReason; }
 
         // Identifies the CURRENT state: the id of the transaction on top of the

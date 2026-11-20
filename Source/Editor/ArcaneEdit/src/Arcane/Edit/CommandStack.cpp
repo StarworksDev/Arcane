@@ -288,6 +288,13 @@ namespace Arcane
             d.pop_back();
     }
 
+    std::size_t CommandStack::PruneExpired()
+    {
+        const auto prunable = [](const Transaction& t) { return !t.affectsScene && Expired(t); };
+        const std::size_t removed = std::erase_if(m_undo, prunable) + std::erase_if(m_redo, prunable);
+        return removed;
+    }
+
     const CommandStack::Transaction* CommandStack::TopLive(const std::deque<Transaction>& d) noexcept
     {
         for (auto it = d.rbegin(); it != d.rend(); ++it)

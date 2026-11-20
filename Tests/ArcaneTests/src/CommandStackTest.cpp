@@ -1307,3 +1307,44 @@ TEST_CASE("component steps report their blobs to the byte budget", "[edit][undo]
     }
     CHECK(UndoDepth(stack) == 1);
 }
+
+TEST_CASE("PruneExpired removes expired document steps anywhere, keeps live order and the scene clock", "[edit][undo]")
+{
+    auto reg = MakeReg();
+    Arcane::CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    int u = 0, r = 0, du = 0, dr = 0;
+    auto anchor = std::make_shared<int>(0);
+    stack.Push(std::make_unique<DocStep>(anchor, &du, &dr, "doc 1"));
+    stack.Push(std::make_unique<CountingCommand>(&u, &r, "Scene A"));
+    stack.Push(std::make_unique<DocStep>(anchor, &du, &dr, "doc 2"));
+    stack.Push(std::make_unique<CountingCommand>(&u, &r, "Scene B"));
+    stack.Undo();                                            // Scene B -> redo
+    const std::uint64_t sceneId = stack.SceneStateId();
+
+    anchor.reset();                                          // the document reloaded: its anchor re-minted
+    CHECK(stack.PruneExpired() == 2);                        // doc 1 (bottom) and doc 2 (middle)
+    CHECK(stack.SceneStateId() == sceneId);
+    CHECK(std::string(stack.UndoLabel()) == "Scene A");
+    stack.Undo();
+    CHECK(u == 2);                                           // Scene B (earlier) + Scene A
+    CHECK_FALSE(stack.CanUndo());                            // nothing left below: doc 1 is gone, not skipped
+    stack.Redo(); stack.Redo();
+    CHECK(r == 2);
+    CHECK(du == 0);
+    CHECK(dr == 0);
+    CHECK(stack.PruneExpired() == 0);                        // idempotent
+}
+
+TEST_CASE("PruneExpired never removes a live document step", "[edit][undo]")
+{
+    auto reg = MakeReg();
+    Arcane::CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    int du = 0, dr = 0;
+    auto dead = std::make_shared<int>(0);
+    auto live = std::make_shared<int>(0);
+    stack.Push(std::make_unique<DocStep>(live, &du, &dr, "live"));
+    stack.Push(std::make_unique<DocStep>(dead, &du, &dr, "dead"));
+    dead.reset();
+    CHECK(stack.PruneExpired() == 1);
+    CHECK(std::string(stack.UndoLabel()) == "live");
+}
