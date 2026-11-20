@@ -4,6 +4,7 @@
 #include "Settings/FileOpenerSettings.hpp"
 #include "Settings/OpenWithPage.hpp"
 #include "Settings/SettingsModel.hpp"
+#include "Helpers/SettingsSweep.hpp"   // ScopedCodeRung
 
 #include <Arcane/Config/CVarRegistry.hpp>
 #include <Arcane/Config/Settings.hpp>
@@ -155,4 +156,44 @@ TEST_CASE("Open With page: draws balanced", "[settings-ui][files]")
     CHECK(drift == 0);
     ImGui::DestroyContext(ctx);
     ImGui::SetCurrentContext(prev);
+}
+
+TEST_CASE("Open With page: an outranked write leaves a note", "[settings-ui][files]")
+{
+    OpenWithPageState st;
+    {
+        Arcane::Test::ScopedCodeRung code("editor.files.openWith", Arcane::CVarValue::String("text=arcaneText"));
+        CHECK_FALSE(WritePageSetting(st, "openWith", ".md=arcaneText"));
+        CHECK_FALSE(st.lastNote.empty());
+    }
+    Arcane::CVarRegistry::Get().RevertLayer(Arcane::SetBy::User);
+    Arcane::CVarRegistry::Get().RevertLayer(Arcane::SetBy::EditorUser);
+    Arcane::CVarRegistry::Get().PublishImmediate();
+}
+
+TEST_CASE("Open With page: Remove program keeps the program when the openWith write is outranked", "[settings-ui][files]")
+{
+    REQUIRE(SetCustomEditors(std::vector<O::CustomEditor>{ { "ed", "Ed", "C:/ed.exe", "" } }));
+    OpenWithPageState st;
+    {
+        Arcane::Test::ScopedCodeRung code("editor.files.openWith", Arcane::CVarValue::String(".lua=custom:ed"));
+        const FilesSettingsText text{ ".lua=custom:ed", O::FormatCustomEditors(CurrentCustomEditors()) };
+        CHECK_FALSE(RemoveProgram(st, text, "ed"));
+        CHECK_FALSE(st.lastNote.empty());
+        CHECK(CurrentCustomEditors().size() == 1u);
+    }
+    Arcane::CVarRegistry::Get().RevertLayer(Arcane::SetBy::User);
+    Arcane::CVarRegistry::Get().RevertLayer(Arcane::SetBy::EditorUser);
+    Arcane::CVarRegistry::Get().PublishImmediate();
+}
+
+TEST_CASE("Open With page: SetOpenWith refuses a key with ; = whitespace / or backslash", "[settings-ui][files]")
+{
+    for (const char* bad : { ".a;b", ".a=b", ".a b", ".a/b", ".a\\b", "." })
+    {
+        CHECK_FALSE(O::IsValidOpenWithKey(bad));
+        CHECK(O::SetOpenWith("text=arcaneText", bad, O::OpenerId::ArcaneText()) == "text=arcaneText");
+    }
+    CHECK(O::IsValidOpenWithKey(".lua"));
+    CHECK(O::SetOpenWith("", ".lua", O::OpenerId::ArcaneText()) == ".lua=arcaneText");
 }

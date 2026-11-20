@@ -178,6 +178,13 @@ namespace Arcane::Editor::Openers
         return out;
     }
 
+    bool IsValidOpenWithKey(std::string_view key)
+    {
+        const std::string k = NormaliseKey(key);
+        return k.size() >= 2 && k.find_first_of(";=/\\") == std::string::npos &&
+               std::none_of(k.begin(), k.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; });
+    }
+
     std::string SetOpenWith(std::string_view text, std::string_view key, const std::optional<OpenerId>& opener)
     {
         std::vector<OpenWithEntry> v = ParseOpenWith(text);
@@ -192,7 +199,7 @@ namespace Arcane::Editor::Openers
         }
         else if (it != v.end())
             it->opener = *opener;
-        else if (k.size() >= 2)
+        else if (IsValidOpenWithKey(k))
             v.push_back({ k, *opener });
         return FormatOpenWith(v);
     }

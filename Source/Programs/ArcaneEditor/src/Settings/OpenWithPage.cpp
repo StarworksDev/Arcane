@@ -116,14 +116,50 @@ namespace Arcane::Editor
 
     bool ApplyBrowsedProgram(OpenWithPageState& state, const std::string& exePath)
     {
+        // A cancelled Browse leaves browseFor set; harmless, the next Browse overwrites it.
         const std::string id = std::move(state.browseFor);
         state.browseFor.clear();
         std::vector<O::CustomEditor> list = CurrentCustomEditors();
         const auto it = std::find_if(list.begin(), list.end(), [&](const O::CustomEditor& e) { return e.id == id; });
         if (it == list.end())
+        {
+            state.lastNote = "That program entry no longer exists.";
             return false;
+        }
         it->exe = exePath;
-        return SetCustomEditors(list);
+        return WritePageEditors(state, list);
+    }
+
+    bool WritePageSetting(OpenWithPageState& state, std::string_view field, std::string value)
+    {
+        std::string note;
+        const bool ok = WriteFilesSetting(field, std::move(value), &note);
+        if (!ok)
+            state.lastNote = "Refused: editor.files." + std::string(field) + " could not be changed (the settings system rejected the write).";
+        else
+            state.lastNote = note;
+        return ok && note.empty();
+    }
+
+    bool WritePageEditors(OpenWithPageState& state, std::span<const O::CustomEditor> editors)
+    {
+        std::string note;
+        const bool ok = SetCustomEditors(editors, &note);
+        if (!ok)
+            state.lastNote = "Refused: the program list could not be changed (the settings system rejected the write).";
+        else
+            state.lastNote = note;
+        return ok && note.empty();
+    }
+
+    bool RemoveProgram(OpenWithPageState& state, const FilesSettingsText& text, std::string_view id)
+    {
+        const FilesSettingsText next = RemoveCustomEditor(text, id);
+        // The entries that named the program go first; the program only once
+        // that took, so no custom:<id> entry is left dangling.
+        if (!WritePageSetting(state, "openWith", next.openWith))
+            return false;
+        return WritePageSetting(state, "customEditors", next.customEditors);
     }
 
     void DrawOpenWithPage(void* user)
@@ -157,12 +193,12 @@ namespace Arcane::Editor
                 {
                     for (const O::OpenerId& id : OpenerChoices(offerDedicated, customs.editors))
                         if (ImGui::Selectable(OpenerLabel(id, customs.editors).c_str(), id == row.opener))
-                            (void)WriteFilesSetting("openWith", O::SetOpenWith(text.openWith, row.key, id));
+                            (void)WritePageSetting(st, "openWith", O::SetOpenWith(text.openWith, row.key, id));
                     ImGui::EndCombo();
                 }
                 ImGui::TableNextColumn();
                 if (!row.isGroup && ImGui::SmallButton("Remove"))
-                    (void)WriteFilesSetting("openWith", O::SetOpenWith(text.openWith, row.key, std::nullopt));
+                    (void)WritePageSetting(st, "openWith", O::SetOpenWith(text.openWith, row.key, std::nullopt));
                 ImGui::PopID();
             }
             ImGui::EndTable();
@@ -171,13 +207,16 @@ namespace Arcane::Editor
         ImGui::InputTextWithHint("##newext", ".ext", st.newExtension, sizeof(st.newExtension));
         ImGui::SameLine();
         const std::string newExt = Arcane::Text::NormaliseExtension(st.newExtension);   // TE3-3's, the one normaliser
-        ImGui::BeginDisabled(newExt.size() < 2);
+        ImGui::BeginDisabled(!O::IsValidOpenWithKey(newExt));
         if (ImGui::Button("Add file type"))
         {
-            (void)WriteFilesSetting("openWith", O::SetOpenWith(text.openWith, newExt, O::OpenerId::ArcaneText()));
+            (void)WritePageSetting(st, "openWith", O::SetOpenWith(text.openWith, newExt, O::OpenerId::ArcaneText()));
             st.newExtension[0] = '\0';
         }
         ImGui::EndDisabled();
+
+        if (!st.lastNote.empty())
+            ImGui::TextColored(Theme::kWarning, "%s", st.lastNote.c_str());
 
         ImGui::SeparatorText("Custom programs");
         if (ImGui::Button("Detect installed editors"))
@@ -191,7 +230,7 @@ namespace Arcane::Editor
         if (ImGui::Button("Add custom program"))
         {
             const O::CustomEditor blank{ O::MintCustomEditorId("program", customs.editors), "Program", "", "\"{file}\"" };
-            (void)WriteFilesSetting("customEditors", AddCustomEditor(text, blank).customEditors);
+            (void)WritePageSetting(st, "customEditors", AddCustomEditor(text, blank).customEditors);
         }
         if (st.detectRan)
         {
@@ -204,7 +243,7 @@ namespace Arcane::Editor
                 const bool have = O::FindCustomEditor(customs.editors, d.editor.id) != nullptr;
                 ImGui::BeginDisabled(have);
                 if (ImGui::SmallButton(have ? "Added" : "Add"))
-                    (void)WriteFilesSetting("customEditors", AddCustomEditor(text, d.editor).customEditors);
+                    (void)WritePageSetting(st, "customEditors", AddCustomEditor(text, d.editor).customEditors);
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 ImGui::Text("%s  (%s)", d.editor.name.c_str(), d.foundBy.c_str());
@@ -241,16 +280,14 @@ namespace Arcane::Editor
             ImGui::PopID();
             if (remove)
             {
-                const FilesSettingsText next = RemoveCustomEditor(text, e.id);
-                (void)WriteFilesSetting("openWith", next.openWith);
-                (void)WriteFilesSetting("customEditors", next.customEditors);
+                (void)RemoveProgram(st, text, e.id);
                 break;   // the list changed under the loop
             }
             if (changed)
             {
                 std::vector<O::CustomEditor> list = customs.editors;
                 list[i] = e;
-                (void)SetCustomEditors(list);
+                (void)WritePageEditors(st, list);
             }
         }
         for (const std::string& p : customs.problems)

@@ -92,6 +92,9 @@ namespace Arcane::Editor::Openers
     // hand-written entries in `text` are dropped.
     [[nodiscard]] std::string SetOpenWith(std::string_view text, std::string_view key,
                                           const std::optional<OpenerId>& opener);
+    // A key SetOpenWith will write: no ';', '=', whitespace, '/' or '\\' (persisted,
+    // it would re-parse as other entries). `key` is NormaliseKey'd first.
+    [[nodiscard]] bool IsValidOpenWithKey(std::string_view key);
     // One message per entry ParseOpenWith skipped, in order.
     [[nodiscard]] std::vector<std::string> ValidateOpenWith(std::string_view text);
 

@@ -32,6 +32,7 @@ namespace Arcane::Editor
         std::function<std::filesystem::path()> solution;                           // the preview's {solution}
         std::vector<Openers::DetectedEditor> detected;
         bool detectRan = false;
+        std::string lastNote;                  // the last write's refusal / "outranked" note, drawn in the warning colour
         std::string browseFor;                 // the custom id the pending Browse... answers
         char newExtension[32] = {};
     };
@@ -69,6 +70,14 @@ namespace Arcane::Editor
                                                           const std::filesystem::path& solution);
     // The Browse... answer: set the exe of the entry `state.browseFor` names. False when it is gone.
     bool ApplyBrowsedProgram(OpenWithPageState& state, const std::string& exePath);
+
+    // Every page write goes through these: the registry's refusal or "a stronger
+    // rung still decides" note lands in state.lastNote. True only when the write
+    // took with no note.
+    bool WritePageSetting(OpenWithPageState& state, std::string_view field, std::string value);
+    bool WritePageEditors(OpenWithPageState& state, std::span<const Openers::CustomEditor> editors);
+    // Drops the openWith entries naming `id`, then (only if that took cleanly) the program.
+    bool RemoveProgram(OpenWithPageState& state, const FilesSettingsText& text, std::string_view id);
 
     void DrawOpenWithPage(void* user);   // user = OpenWithPageState*
 }
