@@ -931,6 +931,8 @@ namespace Arcane::Editor
     void EditorApp::ConsumeSettingsDialogResults()
     {
         if (const auto path = m_dialogs.themeImport.Take()) (void)Arcane::Editor::ImportThemeFrom(m_themePage, *path);
+        if (const auto exe = m_dialogs.openWithExe.Take())
+            (void)Arcane::Editor::ApplyBrowsedProgram(m_openWithPage, *exe);
         if (const auto path = m_dialogs.themeExport.Take()) (void)Arcane::Editor::ExportThemeTo(m_themePage, *path);
     }
 

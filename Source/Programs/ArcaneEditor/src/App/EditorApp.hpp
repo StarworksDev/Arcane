@@ -55,6 +55,7 @@
 #include "Settings/ProjectSettingsPage.hpp"
 #include "Settings/FontsPage.hpp"
 #include "Settings/LayoutPage.hpp"
+#include "Settings/OpenWithPage.hpp"
 #include "Settings/ShortcutsPage.hpp"
 #include "Settings/ThemePage.hpp"
 #include "Panels/InspectorHost.hpp"          // m_inspectorHost (inspector ownership)
@@ -1222,6 +1223,7 @@ namespace Arcane::Editor
         Arcane::Editor::ShortcutsPageState m_shortcutsPage;   // Preferences > Keyboard
         Arcane::Editor::FontsPageState m_fontsPage;           // Preferences > Appearance > Fonts and Scale
         Arcane::Editor::LayoutPageState m_layoutPage;         // Preferences > Layout
+        Arcane::Editor::OpenWithPageState m_openWithPage;     // Preferences > Editor > Files > Open With (text editor spec s5.6)
 
         // Mouse edge tracking (architecture pass sec 6). Keyboard chords now
         // read EditorActions (settings S4); only the camera/gizmo buttons remain.

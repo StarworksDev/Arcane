@@ -1844,6 +1844,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/ProgramLaunch.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/EditorPresets.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Project/Openers/FileOpener.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/OpenWithPage.cpp",
         -- Assets -> Create -> C++ Class: ClassTemplates (name validation, the
         -- project-name -> namespace rule, the three rendered templates as
         -- strings) source-compiles into the test exe so the [editor] units

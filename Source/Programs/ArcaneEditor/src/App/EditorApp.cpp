@@ -74,6 +74,8 @@
 #include "Documents/InputActionsDocument.hpp"
 #include <Arcane/Assets/AssetId.hpp>    // AssetId::FromGuid (sprite-material resolver)
 #include <Arcane/Project/Project.hpp>
+#include <Arcane/Build/Toolchain.hpp>   // DiscoverSolution (the Open With preview)
+#include "Project/Openers/EditorPresets.hpp"
 #include <Arcane/Render/GraphicsBackend.hpp>   // Arcane::GraphicsBackend / ToString (HUD)
 #include <Arcane/Render/RenderErrorLatch.hpp>  // RenderErrorCount (the graph latch fold)
 #include <Arcane/Render/GpuInstrumentation.hpp>   // Arcane::GpuDeviceLostObserved (Run()'s exit-code tail)
@@ -626,6 +628,24 @@ namespace Arcane::Editor
                                              "Fonts and Scale", &Arcane::Editor::DrawFontsPage, &m_fontsPage);
         Arcane::Editor::RegisterSettingsPage(Arcane::SettingScope::PreferencesMachine, "Layout", "Layouts",
                                              &Arcane::Editor::DrawLayoutPage, &m_layoutPage);
+        // Text editor spec s5.6: Preferences > Editor > Files > Open With (the editor.files.* rows live on this node).
+        m_openWithPage.requestBrowseExe = [this]
+        {
+            m_gpu->Win().ShowOpenFileDialog(&PathPickedThunk,
+                new PathDialogRequest{ &m_dialogs.openWithExe, m_dialogs.openWithExe.Arm() }, "Programs", "exe");
+        };
+        m_openWithPage.detect = [] { return Arcane::Editor::Openers::DetectInstalledEditors(Arcane::Editor::Openers::WindowsInstalledAppProbe{}); };
+        m_openWithPage.hasDedicatedEditor = [this](const std::filesystem::path& p) { return m_documents.HasDedicatedFactory(p); };   // not the text routes (TE2-19)
+        m_openWithPage.projectRoot = [this] {
+            const Arcane::Project* p = m_runtime ? m_runtime->CurrentProject() : nullptr;
+            return p ? p->Root() : std::filesystem::path{};
+        };
+        m_openWithPage.solution = [this] {
+            const Arcane::Project* p = m_runtime ? m_runtime->CurrentProject() : nullptr;
+            return p ? Arcane::Toolchain::DiscoverSolution(p->Root()) : std::filesystem::path{};
+        };
+        Arcane::Editor::RegisterSettingsPage(Arcane::SettingScope::PreferencesProject, std::string(Arcane::Editor::kOpenWithPageCategory),
+                                             "Open With", &Arcane::Editor::DrawOpenWithPage, &m_openWithPage);
 
         // Does NOT construct or bind the swapchain-backed m_presenter (Task
         // 8c, 2026-07-30 correction): that presenter's ImGui::NewFrame() now

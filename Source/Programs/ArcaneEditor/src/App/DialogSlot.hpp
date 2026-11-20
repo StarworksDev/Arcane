@@ -90,11 +90,12 @@ namespace Arcane::Editor
         DialogSlot<std::string> settingsPath;
         DialogSlot<std::string> themeImport;
         DialogSlot<std::string> themeExport;
+        DialogSlot<std::string> openWithExe;   // the Open With page's Browse... (text editor spec s5.6)
         void ClearAll()
         {
             sceneOpen.Clear(); sceneSave.Clear(); projectOpen.Clear();
             materialOpen.Clear(); settingsPath.Clear();
-            themeImport.Clear(); themeExport.Clear();
+            themeImport.Clear(); themeExport.Clear(); openWithExe.Clear();
         }
     };
 }
