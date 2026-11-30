@@ -6,6 +6,7 @@
 // owns the list, the unsaved-close confirm flow, and the asset-type -> factory
 // routing. The shader editor is the first implementation.
 
+#include "Documents/ExternalChangeStrip.hpp"
 #include "Panels/InspectorSource.hpp"
 
 #include <Arcane/Guid.hpp>
@@ -24,6 +25,15 @@ namespace Arcane::Editor
         Saved,      // Save() ran and succeeded
         Refused,    // Save() ran and failed/refused (read-only file, failed write)
         Deferred,   // parked behind a confirm (the material's save-with-errors) -- not a refusal
+    };
+
+    // Text editor spec s5.4: what a document did with "your file changed on disk".
+    enum class ExternalReloadResult : std::uint8_t
+    {
+        Unchanged,     // the file holds what this document last loaded/saved (our own save's echo)
+        Reloaded,      // the working copy was replaced from disk
+        Failed,        // the file did not load; the in-memory copy is kept
+        Unsupported,   // this document type does not reload (the default)
     };
 
     class EditorDocument : public InspectorSource
@@ -113,6 +123,30 @@ namespace Arcane::Editor
         // every document (spec s3.3(b), drafting pick 9.28.5), so a drag open
         // when Play starts lands as one Edit-mode step before InPlayMode() flips.
         virtual void FlushGesture() {}
+
+        // ---- external change (text editor spec s5.4) ------------------------
+        // Replace the working copy from disk, DISCARDING it -- callers gate on
+        // Dirty() (ApplyExternalAssetChange never reloads a dirty document
+        // without the user's Reload). Unchanged when the file equals what the
+        // document holds. Not "ReloadFromDisk": TextDocument has a non-virtual
+        // void ReloadFromDisk() (TE2-17) that would hide this virtual; text
+        // documents reload through their own poll and never override this.
+        virtual ExternalReloadResult ReloadFromExternalChange() { return ExternalReloadResult::Unsupported; }
+        // Make every undo step this document pushed so far inert: re-mint the
+        // anchor its commands hold weakly. The caller prunes the stack after.
+        virtual void ExpireHistory() {}
+        // True when the file no longer holds the bytes this document last
+        // loaded or saved -- asked BEFORE Dirty(), so a save's own echo is
+        // never a conflict even after more edits (finding 6.2). Default: cannot
+        // tell, treat as changed.
+        [[nodiscard]] virtual bool DiskDiffersFromSaved() const { return true; }
+        // The toolbar note / conflict banner (each document draws it under its toolbar).
+        ExternalChangeStrip& ExternalStrip() noexcept { return m_externalStrip; }
+        const ExternalChangeStrip& ExternalStrip() const noexcept { return m_externalStrip; }
+
+    private:
+        // TE6-7: keep this the class's LAST section; public members go above it.
+        ExternalChangeStrip m_externalStrip;
     };
 
     // The Inspector's Ctrl+S (InspectorWindowsResult::saveRequested): the

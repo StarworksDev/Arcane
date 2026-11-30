@@ -1573,6 +1573,10 @@ project "ArcaneTests"
         -- into the test exe so the [editor] units drive the PURE close flow
         -- with fake documents -- DrawAll (the only ImGui method) is not called.
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Documents/DocumentHost.cpp",
+        -- TE6-7: the s5.4 external-reload seam source-compiles so [text-astext] drives it with fake documents.
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Documents/ExternalChangeStrip.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Documents/ExternalAssetReload.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/Documents/DiskSnapshot.cpp",
         -- Node page + editor upgrades s3.2: the pure PreviewStatus model.
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Documents/PreviewStatus.cpp",
         -- Shader-editor review fixes: ShaderEditorDocument source-compiles into
