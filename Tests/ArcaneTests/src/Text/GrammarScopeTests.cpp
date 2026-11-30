@@ -44,3 +44,21 @@ TEST_CASE("Grammar JSON: loads clean, passes its scope test, claims the Arcane J
         CHECK(reg.Detect("data.unknownext", first, {})->Name() != "JSON");
     }
 }
+
+TEST_CASE("Grammar Plain Text and INI: load clean, pass their scope tests, line-local", "[text-grammar-ini][text-syntax-data]")
+{
+    RequireNoGrammarProblems("PlainText.arcsyntax");
+    RequireNoGrammarProblems("INI.arcsyntax");
+    RequireScopeTest("syntax_test_plaintext.txt");
+    RequireScopeTest("syntax_test_ini.ini");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.PlainText()->Name() == "Plain Text");
+    CHECK(reg.Detect("notes.txt", "", {})->Name() == "Plain Text");
+    REQUIRE(reg.Find("INI") != nullptr);
+    CHECK(reg.Find("INI")->LineLocal());
+    for (const char* f : { "a.ini", "b.cfg", "c.conf", ".editorconfig" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "INI");
+    }
+}

@@ -1,0 +1,9 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Plain Text",
+  "scope": "text.plain",
+  "files": [".txt", ".text"],
+  "lineLocal": true,
+  "patterns": []
+}

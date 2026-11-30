@@ -1,0 +1,4 @@
+#! arcsyntax-test grammar="Plain Text" marker="#"
+Plain text "with quotes" and {braces} and 42.
+# <- none
+#^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ none
