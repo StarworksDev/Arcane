@@ -1001,6 +1001,7 @@ namespace Arcane::Editor
             // text-only docs the regen loop no-ops into a plain Rebuild.
             RegenerateFromGraph();
         }
+        m_disk.Capture(m_path);   // TE6-8: the bytes this document opened on (the echo test's baseline)
     }
 
     ShaderEditorDocument::~ShaderEditorDocument()
@@ -1928,6 +1929,7 @@ namespace Arcane::Editor
         }
         if (!Arcane::SaveMaterialAsset(m_path, m_data))
             return false;
+        m_disk.Capture(m_path);   // TE6-8: the poll's mtime event for this save is our own echo
         // Idempotent: heals assets opened from paths the registry has never seen
         // (created outside the editor flows, or before this session).
         if (m_services.runtime)
@@ -2134,6 +2136,7 @@ namespace Arcane::Editor
             RequestSave();
 
         DrawToolbar();
+        ExternalStrip().Draw();   // s5.4: the History-cleared note / the conflict banner
 
         // ONE column. The preview and the params editor moved OUT to the
         // Inspector's material page (DrawMaterialPageBody, drawn by whichever
@@ -4494,15 +4497,24 @@ namespace Arcane::Editor
     }
 
     // --------------------------------------------- external file changes
-    void ShaderEditorDocument::ReloadFromDisk()
+    ExternalReloadResult ShaderEditorDocument::ReloadFromExternalChange()
     {
+        // Capture BEFORE the load: a write racing the load can only make the
+        // next poll see a difference, never hide one behind newer bytes (6.2).
+        DiskSnapshot fresh;
+        fresh.Capture(m_path);
         auto data = Arcane::LoadMaterialAsset(m_path);
         if (!data)
         {
             ARC_WARN("'{}': reload from disk failed -- keeping the in-memory copy",
                      m_title);
-            return;
+            return ExternalReloadResult::Failed;
         }
+        if (!Dirty() && !m_disk.FileDiffers(m_path))
+            return ExternalReloadResult::Unchanged;   // our own save's echo (or a touch): nothing to reload
+        if (Arcane::CommandStack* s = UndoStack())
+            EditGesture::ClosePending(*s, m_gesture); // never strand a parked gesture across the swap
+        m_disk = fresh;                               // the bytes this reload holds
         m_data = std::move(*data);
         m_snippet = m_data.snippet;
         m_title = m_data.name.empty() ? m_path.stem().string() : m_data.name;
@@ -4530,6 +4542,22 @@ namespace Arcane::Editor
             m_surface = SurfaceIndexOf(Arcane::MaterialSurfaceForKind(kind));
             RegenerateFromGraph();
         }
+        return ExternalReloadResult::Reloaded;
+    }
+
+    void ShaderEditorDocument::ExpireHistory()
+    {
+        // The anchor every ParamEditCommand / MeshMaterialMetadataCommand /
+        // GraphEditCommand / PassListCommand holds weakly. A fresh control
+        // block orphans the old one: every pre-reload step reports IsExpired()
+        // from here on (and a NodeTextRow commit still in flight for the old
+        // data drops instead of landing on the reloaded graph).
+        m_anchor = std::make_shared<ShaderEditorDocument*>(this);
+    }
+
+    bool ShaderEditorDocument::DiskDiffersFromSaved() const
+    {
+        return m_disk.FileDiffers(m_path);           // the bytes of the last load / save / reload (finding 6.2)
     }
 
     bool ShaderEditorDocument::DependsOn(const Arcane::Guid& id) const

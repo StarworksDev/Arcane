@@ -683,7 +683,7 @@ namespace Arcane::Editor
                                      "keeping yours (Save overwrites the disk version)",
                                      e.name);
                         else
-                            doc->ReloadFromDisk();
+                            (void)doc->ReloadFromExternalChange();
                     }
                     else if (doc->DependsOn(e.guid))
                         doc->RefreshParentChain();

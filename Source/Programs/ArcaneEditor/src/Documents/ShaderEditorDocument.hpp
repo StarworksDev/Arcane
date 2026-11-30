@@ -22,6 +22,7 @@
 
 #include "Scene/EditGesture.hpp"
 #include "Scene/UndoGate.hpp"
+#include "Documents/DiskSnapshot.hpp"   // m_disk: the own-save echo test (text editor spec s5.4)
 #include "Documents/DocumentPageSelection.hpp"   // the page's one key + open/click epoch
 #include "Documents/EditorDocument.hpp"
 #include "Documents/ShaderNodeKey.hpp"   // NodeKey: the node page's "node:<pass>:<id>" key
@@ -340,10 +341,20 @@ namespace Arcane::Editor
         // migrates the live override when the renamed base finally rebinds).
         void PatchParamRename(const std::string& oldName, const std::string& newName);
 
-        // External-change hooks (the app's material file watcher):
+        // External-change hooks (the app's material file watcher; text editor
+        // spec s5.4 seam, TE6-7/TE6-8):
         // Reload from disk, DISCARDING the working copy -- callers gate on
         // Dirty(). Re-seeds every canvas, re-resolves chains, recompiles.
-        void ReloadFromDisk();
+        // Unchanged (no reload) when the document is clean and the file still
+        // holds the bytes of its last load/save/reload (its own save's echo).
+        ExternalReloadResult ReloadFromExternalChange() override;
+        // Re-mints m_anchor: every pre-reload undo step reports IsExpired().
+        void ExpireHistory() override;
+        // True when the file no longer holds the bytes this document last
+        // loaded, saved or reloaded (finding 6.2).
+        [[nodiscard]] bool DiskDiffersFromSaved() const override;
+        // Tests: the weak anchor every document step holds (ExpireHistory re-mints it).
+        [[nodiscard]] std::weak_ptr<ShaderEditorDocument*> AnchorForTest() const { return m_anchor; }
         // True when this document's resolved parent chain contains `id`.
         bool DependsOn(const Arcane::Guid& id) const;
         // A parent's FILE changed: re-resolve the chain + recompile, keeping
@@ -908,6 +919,7 @@ namespace Arcane::Editor
         // weakly and forward through the pointee -- the anchor dies with the
         // document (steps go inert), but SURVIVES m_instance swaps.
         std::shared_ptr<ShaderEditorDocument*> m_anchor;
+        DiskSnapshot m_disk;   // TE6-8 (finding 6.2): the bytes this document last loaded or saved
 
         // Authoring state: bound = what the pass renders (last-good); pending =
         // the latest Rebuild, promoted by BindIfComplete on dual-stage success.

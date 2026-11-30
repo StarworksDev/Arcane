@@ -54,6 +54,7 @@
 #include "ImGuiTestKeys.hpp"   // TestKeys::AddKeyEvent: Ctrl as this platform's user presses it
 
 using Arcane::Editor::DocServices;
+using Arcane::Editor::ExternalReloadResult;
 using Arcane::Editor::ShaderEditorDocument;
 namespace fs = std::filesystem;
 
@@ -830,7 +831,7 @@ TEST_CASE("ShaderEditorDocument T3-D6 fix 1: an instance publishes its BASE's br
     store.UninstallEngineSink();
 }
 
-TEST_CASE("ReloadFromDisk discards the working copy; DependsOn walks the chain",
+TEST_CASE("ReloadFromExternalChange discards the working copy; DependsOn walks the chain",
           "[editor][material]")
 {
     // The material file watcher's document hooks (external edits: git pull,
@@ -867,7 +868,7 @@ TEST_CASE("ReloadFromDisk discards the working copy; DependsOn walks the chain",
         edited.snippet = "float4 shade(Varyings v) { return 0.5; }\n";
         REQUIRE(Arcane::SaveMaterialAsset(content / "base.arcmat", edited));
 
-        doc.ReloadFromDisk();
+        CHECK(doc.ReloadFromExternalChange() == ExternalReloadResult::Reloaded);
         CHECK_FALSE(doc.Dirty());
         CHECK(doc.Title() == "BaseRenamed");
         REQUIRE(doc.Save());   // saving right back writes the DISK version
@@ -1750,8 +1751,14 @@ TEST_CASE("ShaderEditorDocument status: a recompile before the first lands (relo
     REQUIRE(doc.ComputeStatus().compile == CompileStatus::Compiling);
 
     // RegenerateFromGraph -> Rebuild: both live ids invalidated, the counter
-    // zeroed, a fresh pair submitted under the same coalesce keys.
-    doc.ReloadFromDisk();
+    // zeroed, a fresh pair submitted under the same coalesce keys. The file
+    // must really change first: an unchanged file is the document's own echo
+    // and reloads nothing (TE6-8). The name only -- the coalesce keys follow
+    // the guid.
+    Arcane::MaterialAssetData onDisk = *loaded;
+    onDisk.name = "glow (edited outside)";
+    REQUIRE(Arcane::SaveMaterialAsset(dir / "glow.arcmat", onDisk));
+    CHECK(doc.ReloadFromExternalChange() == ExternalReloadResult::Reloaded);
     CHECK(doc.ComputeStatus().compile == CompileStatus::Compiling);
 
     DrainInto(compiler, doc, 2);   // the superseded pair never runs; only the live pair lands
