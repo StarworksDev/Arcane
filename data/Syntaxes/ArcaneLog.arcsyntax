@@ -1,0 +1,26 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Arcane Log",
+  "scope": "text.log.arcane",
+  "files": [".log"],
+  "firstLine": "^\\[(?:\\d{4}-\\d{2}-\\d{2} )?\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\] \\[",
+  "wordChars": "A-Za-z0-9_",
+  "lineLocal": true,
+  "patterns": [
+    { "match": "^\\[(?:\\d{4}-\\d{2}-\\d{2} )?\\d{2}:\\d{2}:\\d{2}\\.\\d{3}\\]", "scope": "constant.other.timestamp.log" },
+    { "match": "(?<=\\] )\\[[A-Za-z][\\w.-]*\\](?= \\[(?:trace|debug|info|warning|error|critical)\\])", "scope": "entity.name.logger.log" },
+    { "begin": "(?<=\\] )\\[critical\\]", "end": "$", "scope": "markup.log.level.critical.log", "contentScope": "markup.log.message.critical.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] },
+    { "begin": "(?<=\\] )\\[error\\]", "end": "$", "scope": "markup.log.level.error.log", "contentScope": "markup.log.message.error.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] },
+    { "begin": "(?<=\\] )\\[warning\\]", "end": "$", "scope": "markup.log.level.warning.log", "contentScope": "markup.log.message.warning.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] },
+    { "begin": "(?<=\\] )\\[info\\]", "end": "$", "scope": "markup.log.level.info.log", "contentScope": "markup.log.message.info.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] },
+    { "begin": "(?<=\\] )\\[debug\\]", "end": "$", "scope": "markup.log.level.debug.log", "contentScope": "markup.log.message.debug.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] },
+    { "begin": "(?<=\\] )\\[trace\\]", "end": "$", "scope": "markup.log.level.trace.log", "contentScope": "markup.log.message.trace.log",
+      "patterns": [ { "match": "(?<=\\] )\\[[a-z][\\w-]*\\]", "scope": "entity.name.tag.log" } ] }
+  ]
+}

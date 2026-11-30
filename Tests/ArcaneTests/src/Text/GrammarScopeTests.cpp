@@ -62,3 +62,17 @@ TEST_CASE("Grammar Plain Text and INI: load clean, pass their scope tests, line-
         CHECK(reg.Detect(f, "", {})->Name() == "INI");
     }
 }
+
+TEST_CASE("Grammar Arcane Log: loads clean, passes its scope test, line-local, detected by extension and first line", "[text-grammar-log][text-syntax-data]")
+{
+    RequireNoGrammarProblems("ArcaneLog.arcsyntax");
+    RequireScopeTest("syntax_test_arcanelog.log");
+    auto& reg = ShippedGrammars().registry;
+    REQUIRE(reg.Find("Arcane Log") != nullptr);
+    CHECK(reg.Find("Arcane Log")->LineLocal());
+    CHECK(reg.Detect("Saved/Logs/ArcaneEditor.log", "", {})->Name() == "Arcane Log");
+    // Regression (finding 3.8): JSON's firstLine is tried before this one (later search entry) and must not claim these.
+    CHECK(reg.Detect("capture.out", "[2026-10-06 03:34:40.034] [Arcane] [info] DRED enabled", {})->Name() == "Arcane Log");
+    CHECK(reg.Detect("capture.out", "[03:34:40.034] [Arcane] [info] x", {})->Name() == "Arcane Log");
+    CHECK(reg.Detect("capture.out", "[Section]", {})->Name() == "Plain Text");   // an INI section is neither log nor JSON
+}

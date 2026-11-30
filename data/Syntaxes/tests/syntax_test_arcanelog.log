@@ -1,0 +1,30 @@
+#! arcsyntax-test grammar="Arcane Log" marker="#"
+[2026-10-06 03:34:40.034] [Arcane] [info] DRED enabled: dred:full
+# <- constant.other.timestamp.log
+#^^^^^^^^^^^^^^^^^^^^^^^^ constant.other.timestamp.log
+#                         ^^^^^^^^ entity.name.logger.log
+#                                  ^^^^^^ markup.log.level.info.log
+#                                         ^^^^ markup.log.message.info.log
+[2026-10-06 03:34:40.538] [Arcane] [warning] the loaded D3D12 debug layer does not implement ID3D12InfoQueue1
+#                                  ^^^^^^^^^ markup.log.level.warning.log
+#                                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ markup.log.message.warning.log
+[2026-10-07 02:54:08.554] [Arcane] [warning] [nri-graph] NriTextureCache: image is not resident "on the graph
+#                                            ^^^^^^^^^^^ entity.name.tag.log
+#                                                        ^^^^^^^^^^^^^^^ markup.log.message.warning.log
+[2026-10-07 02:54:09.001] [Arcane] [error] [nri] device removed (hr=0x887A0005)
+#                                  ^^^^^^^ markup.log.level.error.log
+#                                          ^^^^^ entity.name.tag.log
+#                                                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ markup.log.message.error.log
+[03:34:40.611] [Arcane] [critical] crash path engaged
+# <- constant.other.timestamp.log
+#^^^^^^^^^^^^^ constant.other.timestamp.log
+#              ^^^^^^^^ entity.name.logger.log
+#                       ^^^^^^^^^^ markup.log.level.critical.log
+#                                  ^^^^^ markup.log.message.critical.log
+[2026-10-07 02:54:09.100] [Arcane] [debug] cook: 3 artifacts
+#                                  ^^^^^^^ markup.log.level.debug.log
+    at Arcane::Renderer::Present (Renderer.cpp:120)
+# <- none
+#   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ none
+[2026-10-07 02:54:09.200] [Arcane] [trace] tick
+#                                  ^^^^^^^ markup.log.level.trace.log
