@@ -1,0 +1,30 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "JSON",
+  "scope": "source.json",
+  "files": [".json", ".jsonc", ".arcmat", ".arcproj", ".arcscene", ".arctheme", ".arcsyntax", ".arcmesh",
+            ".arcsprite", ".arcinput", ".arcdiag", ".arcplugin", ".arcmodule", ".meta"],
+  "firstLine": "^\\s*(?:\\{\\s*(?:\"|\\}|$)|\\[\\s*(?:[\\[{\"\\]]|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\s*[,\\]]|(?:true|false|null)\\s*[,\\]]|$))",
+  "comment": { "line": "//", "block": ["/*", "*/"] },
+  "brackets": [["{", "}"], ["[", "]"]],
+  "autoClose": [["\"", "\""], ["{", "}"], ["[", "]"]],
+  "indent": { "increase": "[\\[{]\\s*$", "decrease": "^\\s*[\\]}]" },
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [ { "match": "\"((?:[^\"\\\\]|\\\\.)+)\"\\s*:", "name": 1, "kind": "key" } ],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "//.*$", "scope": "comment.line.double-slash.json" },
+    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.json" },
+    { "match": "\"(?:[^\"\\\\]|\\\\.)*\"(?=\\s*:)", "scope": "entity.name.key.json" },
+    { "begin": "\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.json",
+      "patterns": [
+        { "match": "\\\\(?:[\"\\\\/bfnrt]|u[0-9A-Fa-f]{4})", "scope": "constant.character.escape.json" },
+        { "match": "\\\\.", "scope": "invalid.illegal.escape.json" }
+      ] },
+    { "match": "-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?", "scope": "constant.numeric.json" },
+    { "match": "\\b(?:true|false|null)\\b", "scope": "constant.language.json" },
+    { "match": "[{}\\[\\]]", "scope": "punctuation.section.json" },
+    { "match": "[:,]", "scope": "punctuation.separator.json" }
+  ]
+}

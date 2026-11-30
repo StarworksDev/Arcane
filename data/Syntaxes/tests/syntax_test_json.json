@@ -1,0 +1,40 @@
+#! arcsyntax-test grammar="JSON" marker="//"
+{
+// <- punctuation.section.json
+  "name": "Arcane",
+//^^^^^^ entity.name.key.json
+//      ^ punctuation.separator.json
+//        ^^^^^^^^ string.quoted.double.json
+  "count": -12.5e3,
+//         ^^^^^^^ constant.numeric.json
+  "flags": [true, false, null],
+//         ^ punctuation.section.json
+//          ^^^^ constant.language.json
+//                ^^^^^ constant.language.json
+//                       ^^^^ constant.language.json
+  "path": "C:\\dir\"x\q",
+//        ^ string.quoted.double.json
+//          ^ - constant.character.escape.json
+//           ^^ constant.character.escape.json
+//                ^^ constant.character.escape.json
+//                   ^^ invalid.illegal.escape.json
+//                     ^ string.quoted.double.json
+  "key \"quoted\"": 1,
+//^^^^^^^^^^^^^^^^ entity.name.key.json
+  /* a block
+//^^^^^^^^^^ comment.block.json
+     comment */ "after": 2,
+// <- comment.block.json
+//         ^^ comment.block.json
+//              ^^^^^^^ entity.name.key.json
+  // trailing line comment
+//^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.double-slash.json
+  "multi": "first
+//         ^^^^^^ string.quoted.double.json
+still string", "n": 0
+// <- string.quoted.double.json
+//          ^ string.quoted.double.json
+//             ^^^ entity.name.key.json
+//                  ^ constant.numeric.json
+}
+// <- punctuation.section.json
