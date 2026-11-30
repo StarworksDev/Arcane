@@ -17,6 +17,8 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <utility>
 
 using namespace Arcane;
 using namespace Arcane::Editor;
@@ -26,7 +28,9 @@ namespace
     struct Step final : ICommand
     {
         std::weak_ptr<int> anchor;
-        explicit Step(std::weak_ptr<int> a) : anchor(std::move(a)) {}
+        int* destroyed = nullptr;   // bumped when the stack actually frees this step
+        explicit Step(std::weak_ptr<int> a, int* d = nullptr) : anchor(std::move(a)), destroyed(d) {}
+        ~Step() override { if (destroyed) ++*destroyed; }
         void Undo() override {}
         void Redo() override {}
         const char* Label() const override { return "doc step"; }
@@ -69,10 +73,11 @@ namespace
 TEST_CASE("external asset reload: clean -> reloaded, history pruned, inspector invalidated, note shown", "[text-astext]")
 {
     auto reg = Reg();
+    int stepsFreed = 0;                                      // outlives the stack (declared first)
     CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
     DocumentHost host;
     auto* doc = static_cast<FakeDoc*>(host.Add(std::make_unique<FakeDoc>()));
-    stack.Push(std::make_unique<Step>(doc->anchor));
+    stack.Push(std::make_unique<Step>(doc->anchor, &stepsFreed));
     doc->memory = "v2"; doc->Save();                         // an edit, saved: clean with one step
     REQUIRE(stack.CanUndo());
 
@@ -81,7 +86,8 @@ TEST_CASE("external asset reload: clean -> reloaded, history pruned, inspector i
     doc->disk = "v3";                                        // Open as Text saved new bytes
     CHECK(ApplyExternalAssetChange(host, doc->guid, ctx) == ExternalChangeOutcome::Reloaded);
     CHECK(doc->memory == "v3");
-    CHECK_FALSE(stack.CanUndo());                            // the pre-reload step is gone
+    CHECK_FALSE(stack.CanUndo());                            // the pre-reload step is gone...
+    CHECK(stepsFreed == 1);                                  // ...REMOVED by PruneExpired, not merely skipped as expired
     CHECK(invalidated == 1);
     CHECK(doc->ExternalStrip().HistoryNoteShown());
     CHECK(ExternalChangeStrip::kHistoryClearedText == "History cleared: the file was changed outside this editor");
@@ -121,10 +127,11 @@ TEST_CASE("external asset reload: save, then edit, then the poll sees the save -
 TEST_CASE("external asset reload: dirty -> conflict banner; Reload discards mine and clears history", "[text-astext]")
 {
     auto reg = Reg();
+    int stepsFreed = 0;                                      // outlives the stack (declared first)
     CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
     DocumentHost host;
     auto* doc = static_cast<FakeDoc*>(host.Add(std::make_unique<FakeDoc>()));
-    stack.Push(std::make_unique<Step>(doc->anchor));
+    stack.Push(std::make_unique<Step>(doc->anchor, &stepsFreed));
     doc->memory = "mine";                                    // unsaved
     doc->disk = "theirs";
     const ExternalReloadContext ctx{ &stack, {} };
@@ -132,10 +139,12 @@ TEST_CASE("external asset reload: dirty -> conflict banner; Reload discards mine
     CHECK(doc->memory == "mine");                            // nothing lost yet
     CHECK(doc->ExternalStrip().ConflictShown());
     CHECK(stack.CanUndo());
+    CHECK(stepsFreed == 0);
 
     doc->ExternalStrip().ChooseReload();                     // the banner's Reload button
     CHECK(doc->memory == "theirs");
     CHECK_FALSE(stack.CanUndo());
+    CHECK(stepsFreed == 1);                                  // removed by PruneExpired, not merely skipped
     CHECK_FALSE(doc->ExternalStrip().ConflictShown());
     CHECK(doc->ExternalStrip().HistoryNoteShown());
 }
@@ -153,8 +162,8 @@ TEST_CASE("external asset reload: the origin document and unrelated guids are sk
 
 TEST_CASE("disk snapshot: a capture matches its own bytes; any byte change, a missing file or no capture differs", "[text-astext]")
 {
-    const auto dir = std::filesystem::temp_directory_path() / "arcane-disk-snapshot";
-    std::filesystem::remove_all(dir);
+    // A directory unique to this run (parallel runs never share it), removed at the end.
+    const auto dir = std::filesystem::temp_directory_path() / ("arcane-disk-snapshot-" + Guid::Generate().ToString());
     std::filesystem::create_directories(dir);
     const auto p = dir / "a.arcsprite";
     { std::ofstream(p, std::ios::binary) << "{ \"ppu\": 16 }\n"; }
@@ -173,4 +182,22 @@ TEST_CASE("disk snapshot: a capture matches its own bytes; any byte change, a mi
     CHECK(s.FileDiffers(p));                                 // unreadable: differs
     s.Capture(p);
     CHECK_FALSE(s.Valid());                                  // capturing a missing file leaves it invalid
+
+    std::error_code ec;
+    std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("external change strip: a conflict clears a showing History-cleared note; Keep mine never brings it back", "[text-astext]")
+{
+    ExternalChangeStrip strip;
+    strip.NoteHistoryCleared();                              // an earlier clean reload's note is still up
+    REQUIRE(strip.HistoryNoteShown());
+    int reloads = 0;
+    strip.NoteConflict("a.arcsprite", [&] { ++reloads; });   // then a real conflict arrives
+    CHECK(strip.ConflictShown());
+    CHECK_FALSE(strip.HistoryNoteShown());                   // the stale note is gone with it
+    strip.ChooseKeepMine();
+    CHECK_FALSE(strip.ConflictShown());
+    CHECK_FALSE(strip.HistoryNoteShown());                   // ...and does not reappear after Keep mine
+    CHECK(reloads == 0);
 }

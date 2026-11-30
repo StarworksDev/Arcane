@@ -24,6 +24,9 @@ namespace Arcane::Editor
     ExternalChangeOutcome ApplyExternalAssetChange(DocumentHost& docs, const Arcane::Guid& guid,
                                                    const ExternalReloadContext& ctx, const EditorDocument* origin)
     {
+        // The strongest outcome wins, ranked by the enum's declaration order:
+        // NoDocument < Unchanged < Reloaded < Conflict < Failed < Unsupported.
+        // NoDocument is the lowest rank, so any matched document replaces it.
         ExternalChangeOutcome best = ExternalChangeOutcome::NoDocument;
         const auto rank = [](ExternalChangeOutcome o) { return static_cast<int>(o); };
         docs.ForEach([&](EditorDocument& d)
@@ -56,7 +59,7 @@ namespace Arcane::Editor
                     case ExternalReloadResult::Unsupported: o = ExternalChangeOutcome::Unsupported; break;
                 }
             }
-            if (best == ExternalChangeOutcome::NoDocument || rank(o) > rank(best))
+            if (rank(o) > rank(best))
                 best = o;
         });
         return best;

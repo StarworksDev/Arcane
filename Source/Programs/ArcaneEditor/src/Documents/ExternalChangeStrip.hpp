@@ -6,6 +6,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace Arcane::Editor
 {
@@ -16,8 +17,11 @@ namespace Arcane::Editor
             "History cleared: the file was changed outside this editor";
 
         void NoteHistoryCleared() { m_conflict = false; m_reload = {}; m_history = true; }
+        // Replaces a showing History-cleared note: that note described an
+        // earlier reload, and Keep mine must not bring it back afterwards.
         void NoteConflict(std::string fileName, std::function<void()> reloadDiscardingMine)
         {
+            m_history = false;
             m_conflict = true;
             m_file = std::move(fileName);
             m_reload = std::move(reloadDiscardingMine);
