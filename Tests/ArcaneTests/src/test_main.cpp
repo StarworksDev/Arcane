@@ -95,9 +95,10 @@ CATCH_REGISTER_LISTENER(RenderErrorListener)
 int main(int argc, char* argv[]) {
 #if defined(_WIN32)
     // No modal CRT box on the desk: a Debug assert()/_ASSERT/abort reports to stderr (Arcane's own routing is untouched).
+#if defined(_DEBUG)
+    // Under file report mode _ASSERT/_ASSERTE are log-only (execution continues); assert() still aborts.
     _set_error_mode(_OUT_TO_STDERR);
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-#if defined(_DEBUG)
     for (const int type : { _CRT_WARN, _CRT_ERROR, _CRT_ASSERT })
     {
         _CrtSetReportMode(type, _CRTDBG_MODE_FILE);
