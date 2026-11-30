@@ -21,6 +21,7 @@
 
 #include "Scene/EditGesture.hpp"
 #include "Scene/UndoGate.hpp"
+#include "Documents/DiskSnapshot.hpp"   // m_disk: the own-save echo test (text editor spec s5.4)
 #include "Documents/DocumentPageSelection.hpp"   // the page's one key + open/click epoch
 #include "Documents/EditorDocument.hpp"
 #include "Panels/AssetReferenceField.hpp"   // AssetRefArgs (TextureRefArgs), AssetRefServices (Services::assetRefs)
@@ -125,6 +126,18 @@ namespace Arcane::Editor
         std::vector<Arcane::Guid> LiveReferences() const override;   // T5 s7.5
         void FlushGesture() override;
 
+        // External-change hooks (text editor spec s5.4 seam, TE6-7/TE6-9),
+        // driven by ApplyExternalAssetChange. Reload from disk DISCARDING the
+        // working copy (closes a parked gesture first, republishes the
+        // SpriteCache); Unchanged when the document is clean and the file
+        // still holds the bytes of its last load/save/reload (its own save's echo).
+        ExternalReloadResult ReloadFromExternalChange() override;
+        // Re-mints m_anchor: every pre-reload SpriteDataEditCommand reports IsExpired().
+        void ExpireHistory() override;
+        // True when the file no longer holds the bytes this document last
+        // loaded, saved or reloaded (finding 6.2).
+        [[nodiscard]] bool DiskDiffersFromSaved() const override;
+
         // Undo plumbing (doc-identity commands, the same shape as
         // ShaderEditorDocument::ApplyParamEdit, ShaderEditorDocument.hpp:
         // 218-223): swap the whole authored data in and republish it exactly
@@ -211,6 +224,7 @@ namespace Arcane::Editor
         // through the pointee, so steps left on the shared stack after this
         // document closes go inert instead of dereferencing a dead `this`.
         std::shared_ptr<SpriteDocument*> m_anchor;
+        DiskSnapshot m_disk;   // TE6-9 (finding 6.2): the bytes this document last loaded, saved or reloaded
 
         // The Inspector page's selection (key "sprite", epoch 1 = selected at
         // open) and the page itself. m_page holds a reference to *this;

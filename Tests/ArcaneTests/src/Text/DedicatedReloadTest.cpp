@@ -6,10 +6,12 @@
 #include "Documents/DocumentHost.hpp"
 #include "Documents/ExternalAssetReload.hpp"
 #include "Documents/ShaderEditorDocument.hpp"
+#include "Documents/SpriteDocument.hpp"
 
 #include <Arcane/Edit/Command.hpp>
 #include <Arcane/Edit/CommandStack.hpp>
 #include <Arcane/Material/MaterialAsset.hpp>
+#include <Arcane/Sprite/SpriteAsset.hpp>
 #include <Astra/Registry/Registry.hpp>
 
 #include <filesystem>
@@ -74,4 +76,82 @@ TEST_CASE("material document: clean reload drops every pre-reload step; own save
     CHECK_FALSE(stack.CanUndo());
     CHECK(doc->ExternalStrip().HistoryNoteShown());
     CHECK_FALSE(doc->DiskDiffersFromSaved());                                   // the reload re-captured the file
+}
+
+TEST_CASE("sprite document: clean reload replaces the data, republishes, drops history", "[text-astext][sprite]")
+{
+    auto reg = std::make_unique<Astra::Registry>(std::make_shared<Astra::ComponentRegistry>());
+    CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    const auto dir = Dir("sprite");
+    const auto path = dir / "s.arcsprite";
+    SpriteAssetData data = SpriteDocument::NewSpriteData(Guid::Generate(), "s");
+    REQUIRE(SaveSpriteAsset(path, data));
+
+    int republished = 0;
+    SpriteDocument::Services sv;
+    sv.undo = [&stack] { return &stack; };
+    sv.invalidateSprite = [&](const Guid&) { ++republished; };
+    SpriteDocument doc(sv, path, data);
+    const SpriteAssetData before = doc.Data();
+    SpriteAssetData edited = before;
+    edited.ppu = 64.0f;
+    doc.ApplySpriteData(edited);
+    doc.PushDataEdit("ppu", before);
+    REQUIRE(doc.Save());
+    REQUIRE(stack.CanUndo());
+    CHECK(doc.ReloadFromExternalChange() == ExternalReloadResult::Unchanged);
+
+    SpriteAssetData outside = *LoadSpriteAsset(path);
+    outside.ppu = 8.0f;
+    REQUIRE(SaveSpriteAsset(path, outside));
+    republished = 0;
+    CHECK(ReloadAndClearHistory(doc, ExternalReloadContext{ &stack, {} }) == ExternalReloadResult::Reloaded);
+    CHECK(doc.Data().ppu == 8.0f);
+    CHECK_FALSE(doc.Dirty());
+    CHECK(republished == 1);                                  // the viewport sees the reloaded sprite
+    CHECK_FALSE(stack.CanUndo());
+}
+
+TEST_CASE("sprite document: save, edit, then the asset poll sees the save -- no conflict banner, the edits stay (finding 6.2)", "[text-astext][sprite]")
+{
+    auto reg = std::make_unique<Astra::Registry>(std::make_shared<Astra::ComponentRegistry>());
+    CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    const auto dir = Dir("sprite-echo");
+    const auto path = dir / "s.arcsprite";
+    SpriteAssetData data = SpriteDocument::NewSpriteData(Guid::Generate(), "s");
+    REQUIRE(SaveSpriteAsset(path, data));
+
+    SpriteDocument::Services sv;
+    sv.undo = [&stack] { return &stack; };
+    DocumentHost host;
+    auto* doc = static_cast<SpriteDocument*>(host.Add(std::make_unique<SpriteDocument>(sv, path, data)));
+    const ExternalReloadContext ctx{ &stack, {} };
+
+    SpriteAssetData before = doc->Data();
+    SpriteAssetData edited = before;
+    edited.ppu = 64.0f;
+    doc->ApplySpriteData(edited);
+    doc->PushDataEdit("ppu", before);
+    REQUIRE(doc->Save());                                     // the save moves the mtime PollAssetWatch reads
+    before = doc->Data();
+    edited = before;
+    edited.ppu = 48.0f;                             // more typing before the 1 Hz poll runs
+    doc->ApplySpriteData(edited);
+    doc->PushDataEdit("ppu", before);
+    REQUIRE(doc->Dirty());
+    CHECK_FALSE(doc->DiskDiffersFromSaved());
+
+    // What PollAssetWatch now does on the mtime change (TE6-11): no banner, nothing reloaded.
+    CHECK(ApplyExternalAssetChange(host, doc->AssetGuid(), ctx) == ExternalChangeOutcome::Unchanged);
+    CHECK_FALSE(doc->ExternalStrip().ConflictShown());
+    CHECK(doc->Data().ppu == 48.0f);
+    CHECK(doc->Dirty());
+
+    SpriteAssetData outside = *LoadSpriteAsset(path);         // now a real external edit
+    outside.ppu = 8.0f;
+    REQUIRE(SaveSpriteAsset(path, outside));
+    CHECK(doc->DiskDiffersFromSaved());
+    CHECK(ApplyExternalAssetChange(host, doc->AssetGuid(), ctx) == ExternalChangeOutcome::Conflict);
+    CHECK(doc->ExternalStrip().ConflictShown());
+    CHECK(doc->Data().ppu == 48.0f);                // banner first; nothing lost
 }

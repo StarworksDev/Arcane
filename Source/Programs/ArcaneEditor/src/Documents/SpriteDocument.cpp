@@ -6,6 +6,7 @@
 #include "Settings/DocumentSettings.hpp"  // editor.sprite.*: the PPU range and drag speeds
 #include "Widgets/PropertyGrid.hpp"
 
+#include <Arcane/Base/Log.hpp>   // ARC_WARN (a failed external reload)
 #include <Arcane/Assets/Assets.hpp>   // TextureInfoFor (the sprite rect crop, the Whole texture untick)
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Edit/Command.hpp>
@@ -90,6 +91,7 @@ namespace Arcane::Editor
         // The anchor every undo step routes through; it dies with the document
         // (ShaderEditorDocument.cpp:955 mints its own the same way).
         m_anchor = std::make_shared<SpriteDocument*>(this);
+        m_disk.Capture(m_path);   // TE6-9: the bytes this document opened on (the echo test's baseline)
     }
 
     SpriteDocument::~SpriteDocument()
@@ -136,6 +138,44 @@ namespace Arcane::Editor
             EditGesture::ClosePending(*s, m_gesture);
     }
 
+    // --------------------------------------------- external file changes
+    ExternalReloadResult SpriteDocument::ReloadFromExternalChange()
+    {
+        // Capture BEFORE the load: a write racing the load can only make the
+        // next poll see a difference, never hide one behind newer bytes (6.2).
+        DiskSnapshot fresh;
+        fresh.Capture(m_path);
+        auto loaded = Arcane::LoadSpriteAsset(m_path);
+        if (!loaded)
+        {
+            ARC_WARN("'{}': reload from disk failed -- keeping the in-memory copy", m_title);
+            return ExternalReloadResult::Failed;
+        }
+        if (!m_dirty && !m_disk.FileDiffers(m_path))
+            return ExternalReloadResult::Unchanged;   // our own save's echo (or a touch): nothing to reload
+        if (Arcane::CommandStack* s = UndoStack())
+            EditGesture::ClosePending(*s, m_gesture); // never strand a parked gesture across the swap
+        m_disk = fresh;                               // the bytes this reload holds
+        m_data = std::move(*loaded);
+        m_dirty = false;
+        NoteMoved(m_path);                            // re-derives m_title / m_windowLabel from the reloaded name
+        if (m_services.invalidateSprite)
+            m_services.invalidateSprite(m_data.id);   // same republish Save does (SpriteCache is once-per-Guid)
+        return ExternalReloadResult::Reloaded;
+    }
+
+    void SpriteDocument::ExpireHistory()
+    {
+        // The anchor every SpriteDataEditCommand holds weakly. A fresh control
+        // block orphans the old one: every pre-reload step reports IsExpired().
+        m_anchor = std::make_shared<SpriteDocument*>(this);
+    }
+
+    bool SpriteDocument::DiskDiffersFromSaved() const
+    {
+        return m_disk.FileDiffers(m_path);            // the bytes of the last load / save / reload (finding 6.2)
+    }
+
     void SpriteDocument::ApplySpriteData(const Arcane::SpriteAssetData& data)
     {
         m_data = data;
@@ -171,6 +211,7 @@ namespace Arcane::Editor
     {
         if (!Arcane::SaveSpriteAsset(m_path, m_data))
             return false;   // failed save: m_dirty stays set, edits are not silently lost
+        m_disk.Capture(m_path);   // TE6-9: the poll's mtime event for this save is our own echo
         m_dirty = false;
         // The SpriteCache resolve this replaces is otherwise permanent (once-per-Guid,
         // Render/SpriteCache.cpp:37) -- without this call the viewport keeps showing the
@@ -215,6 +256,7 @@ namespace Arcane::Editor
             Save();
         ImGui::SameLine();
         ImGui::TextDisabled(Dirty() ? "(unsaved)" : "(saved)");
+        ExternalStrip().Draw();   // s5.4: the History-cleared note / the conflict banner
 
         // The form (the read-only Texture row, the four drags and "Whole
         // texture") is the Inspector's sprite page now (DrawFormBody, drawn
@@ -346,10 +388,11 @@ namespace Arcane::Editor
         // `before` with an unrelated `after`. Enumerated, this document has no
         // such path. There is ONE m_data and no pass/target selector to drift.
         // Nothing outside this class holds a SpriteDocument (EditorApp.cpp:351-
-        // 389 constructs one and hands it straight to DocumentHost), there is
-        // no ReloadFromDisk hook on it (ShaderEditorDocument has one,
-        // ShaderEditorDocument.hpp:226-230; the sprite watcher path does not
-        // exist), and re-opening the same asset focuses this document via the
+        // 389 constructs one and hands it straight to DocumentHost).
+        // External changes: ReloadFromExternalChange/ExpireHistory (text editor spec s5.4), driven by ApplyExternalAssetChange from PollAssetWatch and Open as Text's save.
+        // That reload replaces m_data, but it commit-closes a parked gesture
+        // FIRST (EditGesture::ClosePending), so no gesture spans the swap. And
+        // re-opening the same asset focuses this document via the
         // registered peek instead of building a second one (EditorApp.cpp:390-
         // 396). The only other writer is ApplySpriteData, i.e. an undo/redo --
         // and Ctrl+Z/Ctrl+Y are refused while any transaction is open
