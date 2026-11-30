@@ -1,6 +1,7 @@
 #include <Arcane/Text/Syntax/Brackets.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -107,7 +108,14 @@ namespace Arcane::Text
     {
         if (grammar.Brackets().empty() || cursor == 0) return std::nullopt;
         const Point p = text.OffsetToPoint(std::min<ByteOffset>(cursor, text.Size()));
-        std::vector<int> depth(grammar.Brackets().size(), 0);
+        const std::size_t types = grammar.Brackets().size();
+        std::vector<int> depth(types, 0);
+        // Dead memo: once a type-T open's forward scan finds no partner, every OUTER type-T open fails
+        // too -- its window ends no later, and before reaching depth 0 it must first close the failed
+        // open, which is that same failed scan. So the type is skipped from then on: results unchanged,
+        // and the work is at most (#types + 1) forward scans (was one per depth-0 open: O(W^2)).
+        std::vector<char> dead(types, 0);
+        std::size_t live = types;
         std::string line;
         const std::uint32_t stop = maxLines == 0 || p.row < maxLines ? 0 : p.row - maxLines;
         for (std::uint32_t row = p.row + 1; row-- > stop;)
@@ -115,21 +123,29 @@ namespace Arcane::Text
             const LineTokens* t = tokens(row);
             const bool cut = LoadRow(text, row, t, maxLineBytes, line);
             // Unknown bytes between the cursor and any open bracket further back: no pair is known to
-            // enclose the cursor (the cursor in a row's unknown tail, or a whole row's tail behind it).
-            if (cut && (row != p.row || p.col > line.size())) return std::nullopt;
+            // enclose the cursor (the cursor at or in a row's unknown tail -- a close at or after it would
+            // be unknown text -- or a whole row's tail behind it).
+            if (cut && (row != p.row || p.col >= line.size())) return std::nullopt;
             const std::size_t from = row == p.row ? std::min<std::size_t>(p.col, line.size()) : line.size();
             for (std::size_t i = from; i-- > 0;)
             {
                 bool isOpen = false;
                 const int pair = PairOf(grammar, line[i], isOpen);
                 if (pair < 0 || !IsCodeAt(t, static_cast<std::uint32_t>(i))) continue;
-                int& d = depth[static_cast<std::size_t>(pair)];
+                const std::size_t type = static_cast<std::size_t>(pair);
+                if (dead[type]) continue;
+                int& d = depth[type];
                 if (!isOpen) { ++d; continue; }
                 if (d > 0) { --d; continue; }
                 const ByteOffset open = text.LineStart(row) + i;
-                if (const auto close = FindMatchingBracket(text, open, grammar, tokens, maxLines, maxLineBytes); close && *close >= cursor)
-                    return BracketPair{ open, *close };
-                // unmatched (or closing before the cursor in unbalanced text): keep looking outward
+                const auto close = FindMatchingBracket(text, open, grammar, tokens, maxLines, maxLineBytes);
+                if (close && *close >= cursor) return BracketPair{ open, *close };
+                if (!close)
+                {
+                    dead[type] = 1;
+                    if (--live == 0) return std::nullopt;   // no type can enclose the cursor any more
+                }
+                // a partner before the cursor (unbalanced text): keep looking outward
             }
         }
         return std::nullopt;

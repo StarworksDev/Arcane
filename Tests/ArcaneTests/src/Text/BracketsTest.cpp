@@ -4,6 +4,9 @@
 #include "Helpers/TextHighlightFixtures.hpp"
 #include <Arcane/Text/Syntax/Brackets.hpp>
 
+#include <memory>
+#include <string>
+
 using namespace Arcane::Text;
 using namespace Arcane::Test;
 
@@ -145,4 +148,98 @@ TEST_CASE("Brackets: tokens capped under a smaller cap than maxLineBytes keep th
     REQUIRE(k.tokens[0].capped);
     CHECK(FindMatchingBracket(k.rope, k.At("("), k.g->Rules(), k.Lookup(), 5, 50) == k.At(")"));
     CHECK(FindMatchingBracket(k.rope, k.At("("), k.g->Rules(), k.Lookup(), 5, 0) == k.At(")"));
+}
+
+// ---- TE3-18 fix round 1: FindEnclosingBrackets is bounded. A depth-0 open whose forward scan fails
+// marks its pair type dead, so further-out opens of that type cost nothing (was O(W^2)). The bound is
+// observed through the TokenLookup call count (one call per row a scan visits): test-only, no product
+// counter.
+
+namespace
+{
+    struct CountingLookup
+    {
+        TokenLookup inner;
+        std::shared_ptr<std::size_t> calls = std::make_shared<std::size_t>(0);
+        TokenLookup Fn() const
+        {
+            return [inner = inner, calls = calls](std::uint32_t row) { ++*calls; return inner(row); };
+        }
+    };
+}
+
+TEST_CASE("Brackets: unmatched opens cost one failing scan per pair type, not one per nesting level", "[text-brackets]")
+{
+    Doc d(std::string(2000, '('));                       // one 2000-byte row of '(' and no ')'
+    CountingLookup one{ d.Lookup() };
+    CHECK_FALSE(FindEnclosingBrackets(d.rope, d.rope.Size(), d.g->Rules(), one.Fn(), 100, 0).has_value());
+    CHECK(*one.calls <= 4u);                              // was 2001: one forward scan per '('
+    CountingLookup mid{ d.Lookup() };
+    CHECK_FALSE(FindEnclosingBrackets(d.rope, 1000, d.g->Rules(), mid.Fn(), 100, 0).has_value());
+    CHECK(*mid.calls <= 4u);
+
+    std::string rows;                                     // 300 rows of "(": the scans cross rows
+    for (int i = 0; i < 300; ++i) rows += "(\n";
+    rows += "x";
+    Doc m(rows);
+    CountingLookup many{ m.Lookup() };
+    CHECK_FALSE(FindEnclosingBrackets(m.rope, m.rope.Size(), m.g->Rules(), many.Fn(), 0, 0).has_value());
+    CHECK(*many.calls <= 2u * 301u);                      // the backward scan's rows + one forward scan (was ~45,000)
+
+    // A dead type does not stop another type: the '{' still encloses the cursor.
+    Doc mixed("{ " + std::string(500, '(') + " x }");
+    const auto pair = FindEnclosingBrackets(mixed.rope, mixed.At("x"), mixed.g->Rules(), mixed.Lookup(), 100, 0);
+    REQUIRE(pair.has_value());
+    CHECK(pair->open == 0u);
+    CHECK(pair->close == mixed.At("}"));
+    // ...and a matched pair inside a run of unmatched opens of its own type is still found.
+    Doc nested(std::string(50, '(') + "(x)");
+    const auto inner = FindEnclosingBrackets(nested.rope, nested.At("x"), nested.g->Rules(), nested.Lookup(), 100, 0);
+    REQUIRE(inner.has_value());
+    CHECK(inner->open == 50u);
+    CHECK(inner->close == 52u);
+}
+
+TEST_CASE("Brackets: a bracket exactly at the cap byte is unknown; a row of exactly cap bytes is not capped", "[text-brackets]")
+{
+    // cap 50: '(' at 0, 'a' x48, ')' at 49 (the last known byte), ')' at 50 (the first unknown byte).
+    Doc d("(" + std::string(48, 'a') + "))" + std::string(60, 'a'), 50);
+    REQUIRE(d.tokens[0].capped);
+    CHECK(FindMatchingBracket(d.rope, 0, d.g->Rules(), d.Lookup(), 5, 50) == 49u);
+    CHECK(FindMatchingBracket(d.rope, 49, d.g->Rules(), d.Lookup(), 5, 50) == 0u);
+    CHECK_FALSE(FindMatchingBracket(d.rope, 50, d.g->Rules(), d.Lookup(), 5, 50).has_value());
+    CHECK_FALSE(FindEnclosingBrackets(d.rope, 50, d.g->Rules(), d.Lookup(), 5, 50).has_value());   // the cursor at the cap byte
+
+    Doc exact("(" + std::string(48, 'a') + ")", 50);   // 50 bytes: at the cap, not past it
+    REQUIRE_FALSE(exact.tokens[0].capped);
+    CHECK(FindMatchingBracket(exact.rope, 0, exact.g->Rules(), exact.Lookup(), 5, 50) == 49u);
+    CHECK(FindMatchingBracket(exact.rope, 49, exact.g->Rules(), exact.Lookup(), 5, 50) == 0u);
+    const auto pair = FindEnclosingBrackets(exact.rope, 49, exact.g->Rules(), exact.Lookup(), 5, 50);
+    REQUIRE(pair.has_value());
+    CHECK(*pair == BracketPair{ 0, 49 });
+}
+
+TEST_CASE("Brackets: a block comment spanning rows is skipped", "[text-brackets]")
+{
+    Doc d("{\n/* }\n */ }");
+    const ByteOffset last = d.rope.Size() - 1;           // the final '}', after the comment closes
+    CHECK(FindMatchingBracket(d.rope, 0, d.g->Rules(), d.Lookup(), 10, 0) == last);
+    CHECK(FindMatchingBracket(d.rope, last, d.g->Rules(), d.Lookup(), 10, 0) == 0u);
+    CHECK_FALSE(FindMatchingBracket(d.rope, d.At("}"), d.g->Rules(), d.Lookup(), 10, 0).has_value());   // the '}' in the comment
+}
+
+TEST_CASE("Brackets: depth is per pair type -- another type's close neither matches nor blocks", "[text-brackets]")
+{
+    // Blocky's pairs are {} and (); '}' plays the other type here.
+    Doc lone("( }");
+    CHECK_FALSE(FindMatchingBracket(lone.rope, 0, lone.g->Rules(), lone.Lookup(), 10, 0).has_value());
+    CHECK_FALSE(FindMatchingBracket(lone.rope, 2, lone.g->Rules(), lone.Lookup(), 10, 0).has_value());
+    CHECK_FALSE(FindEnclosingBrackets(lone.rope, lone.rope.Size(), lone.g->Rules(), lone.Lookup(), 10, 0).has_value());
+
+    Doc cross("( } )");
+    CHECK(FindMatchingBracket(cross.rope, 0, cross.g->Rules(), cross.Lookup(), 10, 0) == 4u);   // the '}' is ignored
+    CHECK(FindMatchingBracket(cross.rope, 4, cross.g->Rules(), cross.Lookup(), 10, 0) == 0u);
+    const auto pair = FindEnclosingBrackets(cross.rope, 3, cross.g->Rules(), cross.Lookup(), 10, 0);   // the cursor after '}'
+    REQUIRE(pair.has_value());
+    CHECK(*pair == BracketPair{ 0, 4 });
 }
