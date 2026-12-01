@@ -59,6 +59,7 @@
 
 #include "Scene/EditGesture.hpp"
 #include "Scene/UndoGate.hpp"
+#include "Documents/DiskSnapshot.hpp"   // m_disk: the own-save echo test (text editor spec s5.4)
 #include "Documents/DocumentPageSelection.hpp"   // the page's one key + open/click epoch
 #include "Documents/EditorDocument.hpp"
 #include "Documents/PreviewStatus.hpp"
@@ -208,6 +209,19 @@ namespace Arcane::Editor
         void NoteMoved(const std::filesystem::path& p) override;   // T5 s7.11
         std::vector<Arcane::Guid> LiveReferences() const override;   // T5 s7.5
         void FlushGesture() override;
+
+        // External-change hooks (text editor spec s5.4 seam, TE6-7/TE6-10),
+        // driven by ApplyExternalAssetChange. Reload from disk DISCARDING the
+        // working copy (closes a parked gesture first, rebuilds this window's
+        // preview, republishes the scene's MeshCache); Unchanged when the
+        // document is clean and the file still holds the bytes of its last
+        // load/save/reload (its own save's echo).
+        ExternalReloadResult ReloadFromExternalChange() override;
+        // Re-mints m_anchor: every pre-reload MeshDataEditCommand reports IsExpired().
+        void ExpireHistory() override;
+        // True when the file no longer holds the bytes this document last
+        // loaded, saved or reloaded (finding 6.2).
+        [[nodiscard]] bool DiskDiffersFromSaved() const override;
 
         // Undo plumbing (doc-identity commands, the same shape as
         // SpriteDocument::ApplySpriteData): swap the whole authored data in
@@ -429,6 +443,7 @@ namespace Arcane::Editor
         // pointee, so steps left on the shared stack after this document
         // closes go inert instead of dereferencing a dead `this`.
         std::shared_ptr<MeshDocument*> m_anchor;
+        DiskSnapshot m_disk;   // TE6-10 (finding 6.2): the bytes this document last loaded, saved or reloaded
 
         // This document's own offscreen preview vehicle -- null in every
         // device-less test (Services carries no chromeGraph there) and whenever

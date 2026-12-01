@@ -5,15 +5,18 @@
 
 #include "Documents/DocumentHost.hpp"
 #include "Documents/ExternalAssetReload.hpp"
+#include "Documents/MeshDocument.hpp"
 #include "Documents/ShaderEditorDocument.hpp"
 #include "Documents/SpriteDocument.hpp"
 
 #include <Arcane/Edit/Command.hpp>
 #include <Arcane/Edit/CommandStack.hpp>
 #include <Arcane/Material/MaterialAsset.hpp>
+#include <Arcane/Mesh/MeshAsset.hpp>
 #include <Arcane/Sprite/SpriteAsset.hpp>
 #include <Astra/Registry/Registry.hpp>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 
@@ -154,4 +157,44 @@ TEST_CASE("sprite document: save, edit, then the asset poll sees the save -- no 
     CHECK(ApplyExternalAssetChange(host, doc->AssetGuid(), ctx) == ExternalChangeOutcome::Conflict);
     CHECK(doc->ExternalStrip().ConflictShown());
     CHECK(doc->Data().ppu == 48.0f);                // banner first; nothing lost
+}
+
+TEST_CASE("mesh document: clean reload replaces the data, rebuilds the preview, drops history", "[text-astext][mesh]")
+{
+    auto reg = std::make_unique<Astra::Registry>(std::make_shared<Astra::ComponentRegistry>());
+    CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    const auto dir = Dir("mesh");
+    const auto path = dir / "m.arcmesh";
+    MeshAssetData data;
+    data.id = Guid::Generate();
+    REQUIRE(SaveMeshAsset(path, data));
+
+    int republished = 0;
+    MeshDocument::Services sv;   // headless, as MeshDocumentTest.cpp: no chromeGraph/hostConfig -> no preview vehicle
+    sv.undo = [&stack] { return &stack; };
+    sv.invalidateMesh = [&](const Guid&) { ++republished; };
+    MeshDocument doc(sv, path, data);
+    const MeshAssetData before = doc.Data();
+    MeshAssetData edited = before;
+    MeshDocument::ClearPrimarySlotMaterial(edited);
+    edited.name = "edited";
+    doc.ApplyMeshData(edited);
+    doc.PushDataEdit("rename", before);
+    REQUIRE(doc.Save());
+    REQUIRE(stack.CanUndo());
+    CHECK_FALSE(doc.DiskDiffersFromSaved());                  // finding 6.2: the file is the document's own save
+    CHECK(doc.ReloadFromExternalChange() == ExternalReloadResult::Unchanged);
+
+    MeshAssetData outside = *LoadMeshAsset(path);
+    outside.name = "outside";
+    REQUIRE(SaveMeshAsset(path, outside));
+    CHECK(doc.DiskDiffersFromSaved());
+    republished = 0;
+    const std::uint64_t previewDrops = doc.PreviewGeometryInvalidations();
+    CHECK(ReloadAndClearHistory(doc, ExternalReloadContext{ &stack, {} }) == ExternalReloadResult::Reloaded);
+    CHECK(doc.Data().name == "outside");
+    CHECK(doc.Title() == "outside");                          // NoteMoved re-derived the title from the reloaded name
+    CHECK(doc.PreviewGeometryInvalidations() == previewDrops + 1);   // the window's preview was rebuilt (RebuildPreviewMesh)
+    CHECK(republished == 1);
+    CHECK_FALSE(stack.CanUndo());
 }

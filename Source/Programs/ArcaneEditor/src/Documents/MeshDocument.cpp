@@ -121,6 +121,7 @@ namespace Arcane::Editor
         // chromeGraph() still null during boot, this call is a null check
         // that never latches.
         EnsurePreviewContext();
+        m_disk.Capture(m_path);   // TE6-10: the bytes this document opened on (the echo test's baseline)
     }
 
     MeshDocument::~MeshDocument()
@@ -158,6 +159,45 @@ namespace Arcane::Editor
     {
         if (Arcane::CommandStack* s = UndoStack())
             EditGesture::ClosePending(*s, m_gesture);
+    }
+
+    // --------------------------------------------- external file changes
+    ExternalReloadResult MeshDocument::ReloadFromExternalChange()
+    {
+        // Capture BEFORE the load: a write racing the load can only make the
+        // next poll see a difference, never hide one behind newer bytes (6.2).
+        DiskSnapshot fresh;
+        fresh.Capture(m_path);
+        auto loaded = Arcane::LoadMeshAsset(m_path);
+        if (!loaded)
+        {
+            ARC_WARN("'{}': reload from disk failed -- keeping the in-memory copy", m_title);
+            return ExternalReloadResult::Failed;
+        }
+        if (!m_dirty && !m_disk.FileDiffers(m_path))
+            return ExternalReloadResult::Unchanged;   // our own save's echo (or a touch): nothing to reload
+        if (Arcane::CommandStack* s = UndoStack())
+            EditGesture::ClosePending(*s, m_gesture); // never strand a parked gesture across the swap
+        m_disk = fresh;                               // the bytes this reload holds
+        m_data = std::move(*loaded);
+        m_dirty = false;
+        NoteMoved(m_path);                            // re-derives m_title / m_windowLabel from the reloaded name
+        RebuildPreviewMesh();                         // this window's preview reads m_data directly
+        if (m_services.invalidateMesh)
+            m_services.invalidateMesh(m_data.id);     // the scene's MeshCache (once-per-Guid), as Save does
+        return ExternalReloadResult::Reloaded;
+    }
+
+    void MeshDocument::ExpireHistory()
+    {
+        // The anchor every MeshDataEditCommand holds weakly. A fresh control
+        // block orphans the old one: every pre-reload step reports IsExpired().
+        m_anchor = std::make_shared<MeshDocument*>(this);
+    }
+
+    bool MeshDocument::DiskDiffersFromSaved() const
+    {
+        return m_disk.FileDiffers(m_path);            // the bytes of the last load / save / reload (finding 6.2)
     }
 
     void MeshDocument::ApplyMeshData(const Arcane::MeshAssetData& data)
@@ -288,6 +328,7 @@ namespace Arcane::Editor
     {
         if (!Arcane::SaveMeshAsset(m_path, m_data))
             return false;   // failed save: m_dirty stays set, edits are not silently lost
+        m_disk.Capture(m_path);   // TE6-10: the poll's mtime event for this save is our own echo
         m_dirty = false;
         // The SCENE's MeshCache resolve this replaces is otherwise permanent
         // (once-per-Guid, Render/MeshCache.cpp) -- without this call every
@@ -546,6 +587,7 @@ namespace Arcane::Editor
             Save();
         ImGui::SameLine();
         ImGui::TextDisabled(Dirty() ? "(unsaved)" : "(saved)");
+        ExternalStrip().Draw();   // s5.4: the History-cleared note / the conflict banner
         ImGui::Separator();
 
         // ---- preview -------------------------------------------------------
