@@ -48,6 +48,7 @@
 #include "App/UndoSettings.hpp"           // m_undoLimitsApplied + ReadUndoLimits (editor.undo.*)
 #include "Scene/UndoGate.hpp"             // ResolveDocumentUndo (DocumentUndo)
 #include "Documents/DocumentHost.hpp"
+#include "TextEditor/View/TextSyntaxService.hpp"
 #include "Viewport/EditorCamera.hpp"
 #include "Viewport/ViewportSettings.hpp"
 #include "Panels/EditorPanels.hpp"
@@ -1533,6 +1534,10 @@ namespace Arcane::Editor
         // m_documents) is dead by the time ~SceneRenderResolver runs. That is
         // fine only because the dtor never drains -- it just un-publishes.
         std::unique_ptr<Arcane::SceneRenderResolver> m_resolver;
+        // Text editor syntax (TE3-30). Declared BEFORE m_documents: every TextDocument's
+        // highlight cache points into it (its worker and UI regex scratch), so the
+        // documents always die first.
+        std::unique_ptr<Arcane::Editor::TextSyntaxService> m_textSyntax;
         Arcane::Editor::DocumentHost            m_documents;
         // --open-asset: frames left on which the scripted open re-requests
         // focus for its document. A brand-new window docked on its first

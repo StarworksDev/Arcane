@@ -3,6 +3,7 @@
 #include "Input/EditorActions.hpp"
 #include "TextEditor/TextSettings.hpp"
 #include "TextEditor/View/TextInputHook.hpp"
+#include "TextEditor/View/TextSyntaxService.hpp"
 
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Core/Constant.hpp>
@@ -217,6 +218,84 @@ namespace Arcane::Editor
             probe(m_model.get(), m_view.get());
         // D-R2: later tasks append the buffer- and view-bound construction here
         // (TE3-30 InitHighlight, TE4-11/14/15/17/18/22, TE6), in task order.
+        InitHighlight();
+    }
+
+    // ---- syntax highlighting (TE3-30) ----------------------------------------
+
+    void TextDocument::InitHighlight()
+    {
+        if (!m_services.syntax)
+            return;   // no highlighting (CANON A6)
+        TextSyntaxService& syntax = *m_services.syntax;
+        m_highlightText = std::make_unique<Arcane::Text::BufferHighlightText>(Buffer());
+        m_highlight = syntax.CreateCache(*m_highlightText, syntax.DetectFor(CanonicalPath(), FirstLineForDetection()));
+        m_grammarGeneration = syntax.Registry().Generation();
+        View().SetRowColorRuns([this](std::uint32_t row, std::vector<ViewColorRun>& out) { return SyntaxRowColors(row, out); });
+    }
+
+    bool TextDocument::SyntaxRowColors(std::uint32_t row, std::vector<ViewColorRun>& out)
+    {
+        if (!m_highlight || !m_services.syntax)
+            return false;
+        const Arcane::Text::LineTokens* tokens = m_highlight->Line(row);   // nullptr: not ready, the row draws plain (s4.4)
+        if (!tokens)
+            return false;
+        const Arcane::Text::Rope& text = Buffer().Text();
+        const auto lineBytes = static_cast<std::uint32_t>(text.LineEnd(row) - text.LineStart(row));
+        Arcane::Text::StyleLine(lineBytes, tokens, m_services.syntax->Styles(), m_spans);
+        // A ViewColorRun lasts until the next run, so a default-styled span carries the text colour explicitly.
+        const ImU32 plain = ImGui::GetColorU32(ImGuiCol_Text);
+        for (const Arcane::Text::StyledSpan& s : m_spans)
+            out.push_back({ s.begin, s.style.hasColor ? static_cast<ImU32>(s.style.color) : plain });
+        return true;   // bold/italic are carried in ScopeStyle but draw in the regular face (only JetBrains Mono Regular ships)
+    }
+
+    std::string TextDocument::FirstLineForDetection()
+    {
+        std::string line;
+        Arcane::Text::CopyRowForTokenize(Buffer().Text(), 0, m_services.syntax->Limits().longLineMaxBytes, line);
+        return line;
+    }
+
+    void TextDocument::SetLanguage(std::string_view grammarName)
+    {
+        if (!m_highlight || !m_services.syntax)
+            return;
+        if (Arcane::Text::GrammarSnapshot g = m_services.syntax->Registry().Find(grammarName))
+            m_highlight->SetGrammar(std::move(g));
+    }
+
+    void TextDocument::UpdateHighlight(std::uint32_t firstVisibleRow, std::uint32_t lastVisibleRow)
+    {
+        if (!m_highlight || !m_services.syntax)
+            return;
+        TextSyntaxService& syntax = *m_services.syntax;
+        if (syntax.Registry().Generation() != m_grammarGeneration)   // a grammar was reloaded (spec s4.1)
+        {
+            m_grammarGeneration = syntax.Registry().Generation();
+            const Arcane::Text::GrammarSnapshot& current = m_highlight->Grammar();
+            Arcane::Text::GrammarSnapshot next = current ? syntax.Registry().Find(current->Name()) : nullptr;
+            if (!next)
+                next = syntax.DetectFor(CanonicalPath(), FirstLineForDetection());
+            m_highlight->SetGrammar(std::move(next));   // a no-op when the snapshot is unchanged
+        }
+        m_highlight->SetLimits(syntax.Limits());
+        m_highlight->BeginFrame(firstVisibleRow, std::max(firstVisibleRow, lastVisibleRow));
+    }
+
+    void TextDocument::UpdateHighlightForViews()
+    {
+        // The primary view's visible buffer rows, from its last frame's facts (the scroll a frame
+        // behind costs nothing: Line() still serves any visible row within syncCatchUpLines).
+        // TE4-17 extends this to min(first) / max(last) over both views when split.
+        const TextViewFacts& f = View().Facts();
+        Model().SyncDisplay();
+        const Arcane::Text::DisplayMap& d = Model().display;
+        const std::uint32_t firstDisplay = d.BufferRowToDisplay(f.firstVisibleRow);
+        const std::uint32_t lastDisplay =
+            std::min(firstDisplay + std::max<std::uint32_t>(f.visibleRows, 1u) - 1u, std::max<std::uint32_t>(d.DisplayRowCount(), 1u) - 1u);
+        UpdateHighlight(f.firstVisibleRow, d.DisplayRowToBuffer(lastDisplay));
     }
 
     Text::DecodeOptions TextDocument::CurrentDecodeOptions() const
@@ -1115,6 +1194,7 @@ namespace Arcane::Editor
                 (void)RequestSave();
         }
         DrawBanner();
+        UpdateHighlightForViews();   // one BeginFrame per frame, before any view asks for rows (TE3-30)
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
         bool closeVerb = false;
         // AltGr held is text, never a chord (spec s5.5): no shared verb fires.

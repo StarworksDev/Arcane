@@ -2264,6 +2264,8 @@ namespace Arcane::Editor
         m_inspectorHost.ReleaseAll();
         m_docSelectionEpochs.clear();
         m_documents.CloseAll();
+        if (m_textSyntax)
+            m_textSyntax->SetProject(nullptr);   // the outgoing project's grammars go with it (TE3-30)
         if (m_resolver)
             m_resolver->Clear();
         // The device's bindless mappings go with the outgoing project: every slot

@@ -14,6 +14,8 @@
 
 #include "Documents/EditorDocument.hpp"
 #include <Arcane/Text/Core/FileCodec.hpp>
+#include <Arcane/Text/Syntax/HighlightCache.hpp>
+#include <Arcane/Text/Syntax/StyleLine.hpp>
 #include "TextEditor/Document/TextChangeClassifier.hpp"
 #include "TextEditor/Document/TextFileIO.hpp"
 #include "TextEditor/TextActions.hpp"
@@ -36,6 +38,7 @@
 namespace Arcane::Editor
 {
     class TextDocument;
+    class TextSyntaxService;
 
     enum class TextReadOnlyReason : std::uint8_t { None, InvalidUtf8, InvalidUtf16, Binary, Locked };
 
@@ -100,6 +103,9 @@ namespace Arcane::Editor
         // asset reload chained there); no other code assigns it.
         std::function<void(TextDocument&)>                       afterSave;
         TextClipboard                                            clipboard = ImGuiTextClipboard();   // tests inject a fake
+        // TE3-30: the editor's syntax service. Null = no highlighting: Highlight() returns nullptr,
+        // SetLanguage is a no-op and TE4's language picker lists Plain Text only.
+        TextSyntaxService*                                       syntax = nullptr;
     };
 
     class TextDocument final : public EditorDocument
@@ -185,6 +191,15 @@ namespace Arcane::Editor
         [[nodiscard]] bool Follow() const noexcept { return m_follow; }
         // TE6 (spec s5.4): Open as Text on an asset with a dedicated editor opens locked.
         void SetReadOnlyLock(bool locked);
+
+        // The document's highlight cache (TE4: brackets, marker folds, status strip); null without a syntax service.
+        [[nodiscard]] Arcane::Text::HighlightCache* Highlight() noexcept { return m_highlight.get(); }
+        // TE4's language picker: switches the grammar (TE4 records the choice in
+        // editor.text.languageByExtension with SetLanguageOverride). No-op without a syntax service.
+        void SetLanguage(std::string_view grammarName);
+        // Once per frame, before any view draws, with the union of this document's
+        // views' visible BUFFER rows (split views share the cache; TE4-17 widens the union).
+        void UpdateHighlight(std::uint32_t firstVisibleRow, std::uint32_t lastVisibleRow);
 
         // Rev-2 A10: called before the first buffer change of every path that changes the
         // buffer from outside a view's input step (Reopen with Encoding, the save
@@ -318,5 +333,18 @@ namespace Arcane::Editor
         double                            m_pollElapsed = 0.0;
         std::uint64_t                     m_appendCount = 0;
         std::optional<FileStamp>          m_reloadFailedAt;      // the disk state a failed reload last said so for (M2)
+
+        // ---- syntax highlighting (TE3-30, spec s4.4/s4.5) ----
+        // Declared AFTER m_model and m_view: they die first, before the buffer the adapter
+        // reads and the view whose colour function calls into them.
+        void InitHighlight();                     // once, from InitAfterLoad (D-R2); no-op without a syntax service
+        void UpdateHighlightForViews();           // the union of the views' visible rows -> UpdateHighlight
+        bool SyntaxRowColors(std::uint32_t row, std::vector<ViewColorRun>& out);   // the view's RowColorRunsFn
+        std::string FirstLineForDetection();
+
+        std::unique_ptr<Arcane::Text::BufferHighlightText> m_highlightText;
+        std::unique_ptr<Arcane::Text::HighlightCache>      m_highlight;
+        std::uint64_t                                      m_grammarGeneration = 0;
+        std::vector<Arcane::Text::StyledSpan>              m_spans;   // reused across rows
     };
 }

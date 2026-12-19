@@ -1455,6 +1455,15 @@ project "ArcaneEditor"
         arcane_copydir("%{wks.location}/data/EngineConfig", "%{cfg.buildtarget.directory}/data/EngineConfig"),
         '{MKDIR} "%{cfg.buildtarget.directory}/data/EditorThemes"',
         arcane_copydir("%{wks.location}/data/EditorThemes", "%{cfg.buildtarget.directory}/data/EditorThemes"),
+        -- TE3-30: the engine grammars (spec s4.1 engine search dir). Top-level files only:
+        -- data/Syntaxes/tests/ (scope-test samples) is test data, not shipped, so not
+        -- arcane_copydir. The glob is the shell's off Windows (a quoted "*" is not expanded
+        -- by sh, so {COPYFILE} cannot carry it there); Windows' copy expands it itself.
+        -- No lite-xl NOTICE is staged yet: the shipped grammars are all hand-written, and
+        -- the plan's NOTICE-lite-xl.txt does not exist (a {COPYFILE} of it would fail the build).
+        '{MKDIR} "%{cfg.buildtarget.directory}/data/Syntaxes"',
+        arcane_win('{COPYFILE} "%{wks.location}/data/Syntaxes/*.arcsyntax" "%{cfg.buildtarget.directory}/data/Syntaxes"'),
+        arcane_posix('cp -f "%{wks.location}/data/Syntaxes/"*.arcsyntax "%{cfg.buildtarget.directory}/data/Syntaxes/"'),
         -- Task C (F2c debts): wipe the staged Content/Source/Verify subtrees before the
         -- whole-tree {COPYDIR} below re-populates them, same reasoning (and NOT-mirrored
         -- list -- Intermediate/, Saved/, Binaries/, the .arcproj, and any other non-source-of-
@@ -1635,6 +1644,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/AxisColors.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePresets.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/SyntaxThemeSettings.cpp",   -- TE3-5: the .arctheme syntax block + editor.theme.syntax.rules
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextSyntaxService.cpp",   -- TE3-30: the editor's syntax service ([text-view])
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ThemePage.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/ShortcutsPage.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/Settings/FontsPage.cpp",

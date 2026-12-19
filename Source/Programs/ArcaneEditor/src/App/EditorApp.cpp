@@ -984,9 +984,10 @@ namespace Arcane::Editor
         // OpenAt(guid). Registered LAST so the dedicated editors keep their
         // extensions.
         {
-            // TE3-30 inserts `m_textSyntax = std::make_unique<Arcane::Editor::TextSyntaxService>();` as
-            // this block's FIRST line (the member is declared immediately before m_documents) and
-            // `text.document.syntax = m_textSyntax.get();` beside the other services.
+            // TE3-30: the one syntax service (engine grammars beside the exe, the project's
+            // Config/Syntaxes, each active plugin's Syntaxes/; OnProjectOpened retargets it).
+            // Declared before m_documents.
+            m_textSyntax = std::make_unique<Arcane::Editor::TextSyntaxService>();
             Arcane::Editor::TextRouteServices text;
             text.document.peekGuid = [](const std::filesystem::path& p)
             { return Arcane::AssetRegistry::PeekId(p).value_or(Arcane::Guid::Nil()); };
@@ -1004,6 +1005,7 @@ namespace Arcane::Editor
                 return true;
             };
             text.document.clipboard = Arcane::Editor::ImGuiTextClipboard();
+            text.document.syntax = m_textSyntax.get();   // TE3-30: highlighting; null would mean plain documents
             // afterSave is NOT assigned here (D-R7): TE6-12's ComposeTextAfterSave is the
             // only place that assigns it (TE3-30's grammar-reload step + the asset reload).
             text.resolveGuid = [this](const Arcane::Guid& g) -> std::optional<std::filesystem::path>
@@ -1576,6 +1578,8 @@ namespace Arcane::Editor
     void EditorApp::OnProjectOpened(bool recordRecents)
     {
         RetargetUndoCache(m_runtime->CurrentProject());
+        if (m_textSyntax)
+            m_textSyntax->SetProject(m_runtime ? m_runtime->CurrentProject() : nullptr);   // project + plugin grammars (TE3-30)
 
         // Settings arc S3-12: Project Settings' identity page (idempotent: same path, replaced).
         Arcane::Editor::RegisterSettingsPage(Arcane::SettingScope::Project, "Project", "Project",

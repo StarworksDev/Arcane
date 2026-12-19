@@ -2796,6 +2796,8 @@ namespace Arcane::Editor
         // deferral exists to satisfy.
         DrainRetiredDocPreviews();
         PollAssetWatch();   // external .arcmat/texture/.meta edits (~1 Hz mtime sweep)
+        if (m_textSyntax)
+            m_textSyntax->Tick(m_editorClock);   // grammar Problems rows, syntax colours, grammar-file poll (TE3-30)
         // F2b Task 12: drains the background cook queue's finished passes --
         // same safe window (strictly after this frame's render, strictly
         // before the next one's) InvalidateMesh's own doc comment already
