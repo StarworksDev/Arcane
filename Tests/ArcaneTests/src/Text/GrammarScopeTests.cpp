@@ -1,0 +1,78 @@
+// The v1 grammars (spec s4.7): each loads from data/Syntaxes without a
+// Problems row, passes its scope-test sample (spec s11.2), and is detected
+// for its files. One TEST_CASE per grammar task (TE3-21..TE3-29).
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "Helpers/TextShippedGrammars.hpp"
+#include <Arcane/Text/Syntax/Regex.hpp>
+#include <Arcane/Text/Syntax/StateTable.hpp>
+#include <Arcane/Text/Syntax/Tokenizer.hpp>
+
+#include <bitset>
+#include <cctype>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace Arcane::Test;
+
+TEST_CASE("Grammar JSON: loads clean, passes its scope test, claims the Arcane JSON assets", "[text-grammar-json][text-syntax-data]")
+{
+    RequireNoGrammarProblems("JSON.arcsyntax");
+    RequireScopeTest("syntax_test_json.json");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "a.json", "b.jsonc", "c.arcmat", "d.arcproj", "e.arcscene", "f.arctheme", "g.arcsyntax",
+                           "h.arcmesh", "i.arcsprite", "j.arcinput", "k.arcdiag", "l.arcplugin", "m.meta", "n.arcmodule" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "JSON");
+    }
+    CHECK(reg.Detect("data.unknownext", "  { \"a\": 1 }", {})->Name() == "JSON");   // firstLine
+    for (const char* first : { "{", "[", "{}", "[]", "[1, 2]", "[{\"a\": 1}]", "[\"x\"]", "[-1.5e3]", "[true, false]" })
+    {
+        INFO(first);
+        CHECK(reg.Detect("data.unknownext", first, {})->Name() == "JSON");
+    }
+    // Not JSON (finding 3.8): a bracket that does not open a JSON value. JSON sorts after "ArcaneLog" in
+    // data/Syntaxes, so its firstLine is tried first and must not claim log headers or INI sections.
+    for (const char* first : { "[2026-10-06 03:34:40.034] [Arcane] [info] DRED enabled", "[03:34:40.611] [Arcane] [critical] x",
+                               "[Section]", "[section.sub]", "{x" })
+    {
+        INFO(first);
+        CHECK(reg.Detect("data.unknownext", first, {})->Name() != "JSON");
+    }
+}
+
+TEST_CASE("Grammar Plain Text and INI: load clean, pass their scope tests, line-local", "[text-grammar-ini][text-syntax-data]")
+{
+    RequireNoGrammarProblems("PlainText.arcsyntax");
+    RequireNoGrammarProblems("INI.arcsyntax");
+    RequireScopeTest("syntax_test_plaintext.txt");
+    RequireScopeTest("syntax_test_ini.ini");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.PlainText()->Name() == "Plain Text");
+    CHECK(reg.Detect("notes.txt", "", {})->Name() == "Plain Text");
+    REQUIRE(reg.Find("INI") != nullptr);
+    CHECK(reg.Find("INI")->LineLocal());
+    for (const char* f : { "a.ini", "b.cfg", "c.conf", ".editorconfig" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "INI");
+    }
+}
+
+TEST_CASE("Grammar Arcane Log: loads clean, passes its scope test, line-local, detected by extension and first line", "[text-grammar-log][text-syntax-data]")
+{
+    RequireNoGrammarProblems("ArcaneLog.arcsyntax");
+    RequireScopeTest("syntax_test_arcanelog.log");
+    auto& reg = ShippedGrammars().registry;
+    REQUIRE(reg.Find("Arcane Log") != nullptr);
+    CHECK(reg.Find("Arcane Log")->LineLocal());
+    CHECK(reg.Detect("Saved/Logs/ArcaneEditor.log", "", {})->Name() == "Arcane Log");
+    // Regression (finding 3.8): JSON's firstLine is tried before this one (later search entry) and must not claim these.
+    CHECK(reg.Detect("capture.out", "[2026-10-06 03:34:40.034] [Arcane] [info] DRED enabled", {})->Name() == "Arcane Log");
+    CHECK(reg.Detect("capture.out", "[03:34:40.034] [Arcane] [info] x", {})->Name() == "Arcane Log");
+    CHECK(reg.Detect("capture.out", "[Section]", {})->Name() == "Plain Text");   // an INI section is neither log nor JSON
+}

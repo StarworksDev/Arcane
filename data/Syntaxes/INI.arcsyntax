@@ -1,0 +1,25 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "INI",
+  "scope": "source.ini",
+  "files": [".ini", ".cfg", ".conf", ".inf", ".properties", ".editorconfig", ".gitconfig"],
+  "comment": { "line": ";" },
+  "brackets": [["[", "]"]],
+  "autoClose": [["\"", "\""], ["[", "]"]],
+  "wordChars": "A-Za-z0-9_.-",
+  "symbols": [ { "match": "^\\s*\\[([^\\]]+)\\]", "name": 1, "kind": "section" } ],
+  "lineLocal": true,
+  "patterns": [
+    { "match": "^\\s*[;#].*$", "scope": "comment.line.ini" },
+    { "match": "^\\s*(\\[)([^\\]]*)(\\])",
+      "captures": { "1": "punctuation.definition.section.ini", "2": "entity.name.section.ini", "3": "punctuation.definition.section.ini" } },
+    { "match": "^\\s*([^=:;#\\s\\[][^=:]*?)\\s*([=:])",
+      "captures": { "1": "entity.name.key.ini", "2": "punctuation.separator.key-value.ini" } },
+    { "match": "(?<=\\s)[;#].*$", "scope": "comment.line.ini" },
+    { "begin": "\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.ini" },
+    { "begin": "'", "end": "'", "scope": "string.quoted.single.ini" },
+    { "match": "(?i)(?<![\\w.-])(?:true|false|yes|no|on|off)(?![\\w.-])", "scope": "constant.language.ini" },
+    { "match": "(?<![\\w.-])[+-]?(?:0x[0-9A-Fa-f]+|[0-9]+(?:\\.[0-9]+)?)(?![\\w.-])", "scope": "constant.numeric.ini" }
+  ]
+}

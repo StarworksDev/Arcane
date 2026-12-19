@@ -21,8 +21,12 @@
 
 namespace Arcane::Text
 {
-    // Regex limit reports (spec s4.2). Called from the UI thread and the
-    // worker, so implementations must be thread-safe.
+    // Regex limit reports (spec s4.2). Called synchronously on the thread
+    // that runs the Tokenizer; HighlightCache passes its sink on the UI
+    // thread only (the highlight worker never calls a sink: it collects
+    // SyntaxProblem values that the cache forwards when it applies the
+    // result). The CompiledGrammar& is valid for the call only -- do not
+    // keep it; copy what you need (name, version, path).
     class ARC_TEXT_API ISyntaxProblemSink
     {
     public:

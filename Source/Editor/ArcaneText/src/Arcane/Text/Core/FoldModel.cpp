@@ -94,15 +94,50 @@ namespace Arcane::Text
         return FoldRange{ header, last };
     }
 
+    std::optional<FoldRange> FoldModel::FoldableAt(const Rope& text, std::uint32_t row, std::uint32_t tabSize) const
+    {
+        if (const std::optional<std::uint32_t> end = MarkerFoldEnd(row); end && *end > row && *end < text.LineCount())
+            return FoldRange{ row, *end };   // explicit markers first (spec s4.6)
+        return IndentRegionAt(text, row, tabSize);
+    }
+
+    void FoldModel::SetMarkerFolds(std::vector<MarkerFold> folds)
+    {
+        std::sort(folds.begin(), folds.end(), [](const MarkerFold& a, const MarkerFold& b) { return a.beginRow < b.beginRow; });
+        m_markerFolds = std::move(folds);
+    }
+
+    std::optional<std::uint32_t> FoldModel::MarkerFoldEnd(std::uint32_t row) const
+    {
+        const auto it = std::lower_bound(m_markerFolds.begin(), m_markerFolds.end(), row,
+                                         [](const MarkerFold& f, std::uint32_t r) { return f.beginRow < r; });
+        if (it == m_markerFolds.end() || it->beginRow != row) return std::nullopt;
+        return it->endRow;
+    }
+
     bool FoldModel::Fold(const Rope& text, FoldRange range, FoldSource source)
     {
+        return Fold(text, range, source, FoldReplace::AnySource);
+    }
+
+    bool FoldModel::Fold(const Rope& text, FoldRange range, FoldSource source, FoldReplace replace)
+    {
         if (range.lastRow <= range.headerRow || range.lastRow >= text.LineCount()) return false;
-        std::erase_if(m_folds, [&](const Entry& e) {
+        const auto sameHeader = [&](const Entry& e) {
             const auto r = Resolve(text, e);
             return r && r->headerRow == range.headerRow;
-        });
+        };
+        if (replace == FoldReplace::SameSource &&
+            std::any_of(m_folds.begin(), m_folds.end(), [&](const Entry& e) { return e.source != source && sameHeader(e); }))
+            return false;   // another source holds the header: keep it (a marker re-fold never clobbers a manual fold)
+        std::erase_if(m_folds, sameHeader);
         m_folds.push_back({ { text.LineEnd(range.headerRow), Bias::Left }, { text.LineEnd(range.lastRow), Bias::Left }, source });
         return true;
+    }
+
+    std::size_t FoldModel::UnfoldSource(FoldSource source) noexcept
+    {
+        return static_cast<std::size_t>(std::erase_if(m_folds, [source](const Entry& e) { return e.source == source; }));
     }
 
     bool FoldModel::Unfold(const Rope& text, std::uint32_t row)
