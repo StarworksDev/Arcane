@@ -1,0 +1,38 @@
+#! arcsyntax-test grammar="YAML" marker="##"
+---
+## <- keyword.control.document.yaml
+# top comment
+## <- comment.line.number-sign.yaml
+name: Arcane Editor
+## <- entity.name.key.yaml
+##  ^ punctuation.separator.key-value.yaml
+##    ^^^^^^^^^^^^^ none
+version: 1.25
+##       ^^^^ constant.numeric.yaml
+enabled: yes
+##       ^^^ constant.language.yaml
+path: "C:\\tools\nx"
+##    ^ string.quoted.double.yaml
+##       ^^ constant.character.escape.yaml
+##              ^^ constant.character.escape.yaml
+quote: 'it''s'
+##     ^^^^^^^ string.quoted.single.yaml
+defaults: &base
+##        ^^^^^ variable.other.anchor.yaml
+  - item: *base
+##^ punctuation.definition.list.yaml
+##  ^^^^ entity.name.key.yaml
+##        ^^^^^ variable.other.anchor.yaml
+  - !!str 42 # trailing
+##  ^^^^^ storage.type.tag.yaml
+##        ^^ constant.numeric.yaml
+##           ^^^^^^^^^^ comment.line.number-sign.yaml
+url: http://example.com:8080/x
+## <- entity.name.key.yaml
+##   ^^^^^^^^^^^^^^^^^^^^^^^^^ none
+script: |
+##      ^ keyword.control.block-scalar.yaml
+list: [a, "b", 3]
+##    ^ punctuation.section.yaml
+##        ^^^ string.quoted.double.yaml
+##             ^ constant.numeric.yaml

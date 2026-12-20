@@ -103,3 +103,31 @@ TEST_CASE("Grammar Lua: loads clean, passes its scope test, carries the lite-xl 
     CHECK(reg.Find("Lua")->Rules().Desc().notice.find("lite-xl") != std::string::npos);
     CHECK(std::filesystem::exists(RepoRoot() / "data" / "Syntaxes" / "NOTICE-lite-xl.txt"));
 }
+
+TEST_CASE("Grammar TOML and YAML: load clean and pass their scope tests", "[text-grammar-toml][text-syntax-data]")
+{
+    RequireNoGrammarProblems("TOML.arcsyntax");
+    RequireNoGrammarProblems("YAML.arcsyntax");
+    RequireScopeTest("syntax_test_toml.toml");
+    RequireScopeTest("syntax_test_yaml.yaml");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("Cargo.toml", "", {})->Name() == "TOML");
+    CHECK(reg.Detect("ci.yml", "", {})->Name() == "YAML");
+    CHECK(reg.Detect("ci.yaml", "", {})->Name() == "YAML");
+    CHECK(reg.Detect("spec.unknownext", "%YAML 1.2", {})->Name() == "YAML");
+    REQUIRE(reg.Find("YAML") != nullptr);
+
+    // The key rules stay linear on long values (finding 3.10). An unanchored lazy key rule costs ~L^2/2 steps
+    // on a 16 KiB prose value (~10^8) and hits a 1M match limit; the anchored ones cost a few steps per byte.
+    std::string prose;
+    while (prose.size() < 16384) prose += "the quick brown fox jumps over the lazy dog with its friends. ";
+    Arcane::Text::MatchScratch scratch{ Arcane::Text::RegexLimits{ 1000000, 0 } };
+    Arcane::Text::StateTable states;
+    Arcane::Text::Tokenizer t(*reg.Find("YAML"), states, scratch);
+    for (const std::string& line : { "description: " + prose, "  - item: " + prose, "map: {a: 1, note: " + prose + ", b: 2}" })
+    {
+        const Arcane::Text::LineTokens tokens = t.TokenizeLine(line, Arcane::Text::StateTable::kRoot);
+        CHECK_FALSE(tokens.runs.empty());
+    }
+    CHECK(scratch.LimitHits() == 0u);
+}

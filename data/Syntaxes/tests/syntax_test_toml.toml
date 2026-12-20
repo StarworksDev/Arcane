@@ -1,0 +1,39 @@
+#! arcsyntax-test grammar="TOML" marker="##"
+# a comment
+## <- comment.line.number-sign.toml
+[package]
+## <- punctuation.definition.table.toml
+##^^^^^^ entity.name.section.toml
+name = "arcane"
+## <- entity.name.key.toml
+##   ^ keyword.operator.assignment.toml
+##     ^^^^^^^^ string.quoted.double.basic.toml
+site.url = 'C:\no\escape'
+##^^^^^^ entity.name.key.toml
+##         ^^^^^^^^^^^^^^ string.quoted.single.literal.toml
+[[bin]]
+## <- punctuation.definition.table.toml
+##^^^ entity.name.section.toml
+##   ^^ punctuation.definition.table.toml
+count = -1_000
+##      ^^^^^^ constant.numeric.toml
+ratio = 6.02e23
+##      ^^^^^^^ constant.numeric.toml
+when = 1979-05-27T07:32:00Z
+##     ^^^^^^^^^^^^^^^^^^^^ constant.other.datetime.toml
+on = true
+##   ^^^^ constant.language.boolean.toml
+point = { x = 1, y = 2 }
+##      ^ punctuation.section.toml
+##        ^ entity.name.key.toml
+##            ^ constant.numeric.toml
+text = """
+##     ^^^ string.quoted.triple.basic.toml
+line with \t tab and "quotes"
+## <- string.quoted.triple.basic.toml
+##        ^^ constant.character.escape.toml
+##                   ^^^^^^^^ string.quoted.triple.basic.toml
+"""
+## <- string.quoted.triple.basic.toml
+after = 1
+## <- entity.name.key.toml
