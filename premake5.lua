@@ -1459,11 +1459,12 @@ project "ArcaneEditor"
         -- data/Syntaxes/tests/ (scope-test samples) is test data, not shipped, so not
         -- arcane_copydir. The glob is the shell's off Windows (a quoted "*" is not expanded
         -- by sh, so {COPYFILE} cannot carry it there); Windows' copy expands it itself.
-        -- No lite-xl NOTICE is staged yet: the shipped grammars are all hand-written, and
-        -- the plan's NOTICE-lite-xl.txt does not exist (a {COPYFILE} of it would fail the build).
+        -- TE3-25: the grammars ported from lite-xl (MIT) ship with its licence text,
+        -- NOTICE-lite-xl.txt, staged beside them (spec s10).
         '{MKDIR} "%{cfg.buildtarget.directory}/data/Syntaxes"',
         arcane_win('{COPYFILE} "%{wks.location}/data/Syntaxes/*.arcsyntax" "%{cfg.buildtarget.directory}/data/Syntaxes"'),
         arcane_posix('cp -f "%{wks.location}/data/Syntaxes/"*.arcsyntax "%{cfg.buildtarget.directory}/data/Syntaxes/"'),
+        '{COPYFILE} "%{wks.location}/data/Syntaxes/NOTICE-lite-xl.txt" "%{cfg.buildtarget.directory}/data/Syntaxes/NOTICE-lite-xl.txt"',
         -- Task C (F2c debts): wipe the staged Content/Source/Verify subtrees before the
         -- whole-tree {COPYDIR} below re-populates them, same reasoning (and NOT-mirrored
         -- list -- Intermediate/, Saved/, Binaries/, the .arcproj, and any other non-source-of-

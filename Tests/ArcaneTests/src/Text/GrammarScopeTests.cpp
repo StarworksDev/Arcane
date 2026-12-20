@@ -91,3 +91,15 @@ TEST_CASE("Grammar HLSL: loads clean, passes its scope test, marks #pragma regio
     CHECK(t.TokenizeLine("#pragma region Lighting", Arcane::Text::StateTable::kRoot).foldMarker == Arcane::Text::FoldMarker::Begin);
     CHECK(t.TokenizeLine("  #pragma endregion", Arcane::Text::StateTable::kRoot).foldMarker == Arcane::Text::FoldMarker::End);
 }
+
+TEST_CASE("Grammar Lua: loads clean, passes its scope test, carries the lite-xl notice", "[text-grammar-lua][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Lua.arcsyntax");
+    RequireScopeTest("syntax_test_lua.lua");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("premake5.lua", "", {})->Name() == "Lua");
+    CHECK(reg.Detect("tool", "#!/usr/bin/env lua", {})->Name() == "Lua");
+    REQUIRE(reg.Find("Lua") != nullptr);
+    CHECK(reg.Find("Lua")->Rules().Desc().notice.find("lite-xl") != std::string::npos);
+    CHECK(std::filesystem::exists(RepoRoot() / "data" / "Syntaxes" / "NOTICE-lite-xl.txt"));
+}

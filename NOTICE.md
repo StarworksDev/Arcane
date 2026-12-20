@@ -57,6 +57,14 @@ Reimplemented (not vendored):
   Zed Industries, Inc. No code was ported; the attribution is a courtesy
   (text-editor spec s3.1, s10). Zed's GPL crates were design reference only.
 
+Ported grammar content (not vendored):
+
+- **lite-xl** (https://github.com/lite-xl/lite-xl), MIT License, Copyright (c) 2020 rxi,
+  Copyright (c) 2020-2022 Francesco Abbate, Copyright (c) 2022-present Lite XL Team --
+  `data/Syntaxes/Lua.arcsyntax` translates the rules of `data/plugins/language_lua.lua` into
+  the `.arcsyntax` format. The file's `"notice"` field names the source; the full licence
+  text ships beside it as `data/Syntaxes/NOTICE-lite-xl.txt`.
+
 Fonts shipped under `data/font/`:
 
 - **Inter** -- SIL Open Font License 1.1 (`data/font/inter/OFL.txt`)
