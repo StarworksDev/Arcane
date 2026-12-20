@@ -1,0 +1,30 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "CSS",
+  "scope": "source.css",
+  "notice": "Rules translated from lite-xl data/plugins/language_css.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team). See NOTICE.md.",
+  "files": [".css"],
+  "comment": { "block": ["/*", "*/"] },
+  "brackets": [["{", "}"], ["(", ")"], ["[", "]"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["{", "}"], ["(", ")"], ["[", "]"]],
+  "indent": { "increase": "\\{\\s*(?:/\\*.*)?$", "decrease": "^\\s*\\}" },
+  "wordChars": "A-Za-z0-9_-",
+  "symbols": [{ "match": "^\\s*([^\\s{;@/][^{;]*?)\\s*\\{", "name": 1, "kind": "selector" }, { "match": "^\\s*(@[A-Za-z-]+[^{;]*?)\\s*\\{", "name": 1, "kind": "at-rule" }],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "\\\\." },
+    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.css" },
+    { "begin": "\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.css" },
+    { "begin": "'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.css" },
+    { "match": "[A-Za-z][A-Za-z0-9-]*\\s*(?=:)", "scope": "support.type.property-name.css" },
+    { "match": "#[0-9a-fA-F]{6}(?![A-Za-z0-9])", "scope": "constant.other.color.css" },
+    { "match": "#[0-9a-fA-F]{3}(?![A-Za-z0-9])", "scope": "constant.other.color.css" },
+    { "match": "-?\\d+[\\d.]*(?:p[xtc]|deg|cm|mm|in|r?ic|r?cap|r?em|r?lh|r?ch|r?ex|m?s|hz|Hz|vw|vh|vmin|vmax|vb|vi|%|Q|cqw|cqh|cqi|cqb|cqmin|cqmax)?", "scope": "constant.numeric.css" },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*" },
+    { "match": "#[A-Za-z][A-Za-z0-9_-]*", "scope": "entity.other.attribute-name.id.css" },
+    { "match": "@[A-Za-z][A-Za-z0-9_-]*", "scope": "keyword.control.at-rule.css" },
+    { "match": "\\.[A-Za-z][A-Za-z0-9_-]*", "scope": "entity.other.attribute-name.class.css" },
+    { "match": "[{}:]", "scope": "keyword.operator.css" }
+  ]
+}

@@ -1,0 +1,82 @@
+#! arcsyntax-test grammar="CSS" marker="@>"
+/* Arcane Hub launcher styles */
+@> <- comment.block.css
+@>^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.block.css
+@import url("theme.css");
+@> <- keyword.control.at-rule.css
+@>^^^^^ keyword.control.at-rule.css
+@>      ^^^ none
+@>          ^^^^^^^^^^^ string.quoted.double.css
+:root {
+@> <- keyword.operator.css
+@>^^^ none
+@>    ^ keyword.operator.css
+  --accent: #7c5cff;
+@>  ^^^^^^ support.type.property-name.css
+@>        ^ keyword.operator.css
+@>          ^^^^^^^ constant.other.color.css
+  --panel-bg: #1e1e2e;
+@>  ^^^^^^^^ support.type.property-name.css
+@>            ^^^^^^^ constant.other.color.css
+}
+@> <- keyword.operator.css
+#app .card > h1.title, .grid-2 {
+@> <- entity.other.attribute-name.id.css
+@>^^ entity.other.attribute-name.id.css
+@>   ^^^^^ entity.other.attribute-name.class.css
+@>           ^^ none
+@>             ^^^^^^ entity.other.attribute-name.class.css
+@>                     ^^^^^^^ entity.other.attribute-name.class.css
+  margin: 0 auto 1.5rem -2px; /* a trailing
+@>^^^^^^ support.type.property-name.css
+@>        ^ constant.numeric.css
+@>          ^^^^ none
+@>               ^^^^^^ constant.numeric.css
+@>                      ^^^^ constant.numeric.css
+@>                            ^^^^^^^^^^^^^ comment.block.css
+     comment */ font: 600 14px/1.4 'Inter', sans-serif;
+@> <- comment.block.css
+@>^^^^^^^^^^^^^ comment.block.css
+@>              ^^^^ support.type.property-name.css
+@>                    ^^^ constant.numeric.css
+@>                        ^^^^ constant.numeric.css
+@>                             ^^^ constant.numeric.css
+@>                                 ^^^^^^^ string.quoted.single.css
+@>                                          ^^^^ none
+  transition: opacity 120ms ease-in, transform 0.2s;
+@>^^^^^^^^^^ support.type.property-name.css
+@>            ^^^^^^^ none
+@>                    ^^^^^ constant.numeric.css
+@>                                             ^^^^ constant.numeric.css
+  width: calc(100% - 2em); height: 50vh; rotate: 45deg; color: #fff;
+@>^^^^^ support.type.property-name.css
+@>       ^^^^ none
+@>            ^^^^ constant.numeric.css
+@>                   ^^^ constant.numeric.css
+@>                         ^^^^^^ support.type.property-name.css
+@>                                 ^^^^ constant.numeric.css
+@>                                       ^^^^^^ support.type.property-name.css
+@>                                               ^^^^^ constant.numeric.css
+@>                                                             ^^^^ constant.other.color.css
+  content: "a \"quoted\" word";
+@>^^^^^^^ support.type.property-name.css
+@>         ^^^^^^^^^^^^^^^^^^^ string.quoted.double.css
+  content: "unterminated
+@>         ^^^^^^^^^^^^^ string.quoted.double.css
+}
+@> <- keyword.operator.css
+@media (max-width: 640px) { .sidebar { display: none } }
+@> <- keyword.control.at-rule.css
+@>^^^^ keyword.control.at-rule.css
+@>      ^^^^^^^^^ support.type.property-name.css
+@>                 ^^^^^ constant.numeric.css
+@>                          ^^^^^^^^ entity.other.attribute-name.class.css
+@>                                     ^^^^^^^ support.type.property-name.css
+@>                                              ^^^^ none
+a\:hover, a:hover { line-height: 1.2 }
+@>^ none
+@> ^^^^^ none
+@>        ^ support.type.property-name.css
+@>         ^ keyword.operator.css
+@>                  ^^^^^^^^^^^ support.type.property-name.css
+@>                               ^^^ constant.numeric.css
