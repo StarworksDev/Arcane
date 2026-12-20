@@ -180,11 +180,14 @@ TEST_CASE("Grammar Markdown: loads clean, passes its scope test (with embedded J
     CHECK(md->Rules().Desc().notice.find("lite-xl") != std::string::npos);
 }
 
-TEST_CASE("Shipped grammars: the thirteen v1 languages load with no Problems rows", "[text-syntax-data]")
+TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[text-syntax-data]")
 {
+    // The shipped list (spec s4.7): TE3's thirteen plus TE7's C (TE7-16) and C++ (TE7-17).
+    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "HLSL", "INI", "JSON", "Lua", "Markdown",
+                                            "Plain Text", "PowerShell", "Shell", "TOML", "XML", "YAML" };
     auto& set = ShippedGrammars();
-    CHECK(set.registry.Names() == std::vector<std::string>{ "Arcane Log", "Batch", "HLSL", "INI", "JSON", "Lua", "Markdown",
-                                                            "Plain Text", "PowerShell", "Shell", "TOML", "XML", "YAML" });
+    CHECK(set.registry.Names() == shipped);
+    CHECK(set.registry.Names().size() == shipped.size());
     for (const auto& [key, rows] : set.problems)
         for (const auto& row : rows)
         {
@@ -204,7 +207,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
     // alphanumerics or the last character (a literal); it covers A-Za-z0-9_; and its extra ASCII -- the
     // characters beyond letters, digits and '_' -- is exactly the iskeyword addition below.
     const std::map<std::string, std::string> extraAscii{
-        { "Arcane Log", "" }, { "Batch", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
+        { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
         { "PowerShell", "-" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
@@ -247,4 +250,13 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
         CHECK(Arcane::Text::Regex::Compile("[" + w + "]").has_value());
         CHECK(Arcane::Text::Regex::Compile("(?:[" + w + "]|[\\p{L}\\p{N}])").has_value());
     }
+}
+
+TEST_CASE("Grammar C: loads clean, passes its scope test, claims .c", "[text-grammar-c][text-syntax-data]")
+{
+    RequireNoGrammarProblems("C.arcsyntax");
+    RequireScopeTest("syntax_test_c.c");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("main.c", "", {})->Name() == "C");
+    CHECK(reg.Detect("MAIN.C", "", {})->Name() == "C");   // extension matching is case-insensitive
 }

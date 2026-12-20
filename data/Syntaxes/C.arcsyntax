@@ -1,0 +1,68 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "C",
+  "scope": "source.c",
+  "notice": "Rules translated from lite-xl data/plugins/language_c.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team). See NOTICE.md.",
+  "files": [".c"],
+  "comment": {"line": "//", "block": ["/*", "*/"]},
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": {"increase": "\\{\\s*(?://.*)?$", "decrease": "^\\s*\\}"},
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [
+    {"match": "^\\s*(?!return\\b|else\\b|if\\b|while\\b|for\\b|switch\\b|case\\b|do\\b)[A-Za-z_][\\w:<>,*& ]*?[\\s*&]+([A-Za-z_][\\w:]*)\\s*\\(", "name": 1, "kind": "function"},
+    {"match": "^\\s*(?:typedef\\s+)?(?:struct|union|enum)\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "type"}
+  ],
+  "foldMarkers": {"begin": "^\\s*#\\s*pragma\\s+region\\b", "end": "^\\s*#\\s*pragma\\s+endregion\\b"},
+  "lineLocal": false,
+  "patterns": [
+    {"match": "//.*$", "scope": "comment.line.double-slash.c"},
+    {"begin": "/\\*", "end": "\\*/", "scope": "comment.block.c"},
+    {"begin": "\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.c"},
+    {"begin": "'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.c"},
+    {"match": "0x[0-9a-fA-F][0-9a-fA-F']*(?:[lL][uU]|ll[uU]|LL[uU]|[uU][lL]\\b|[uU]ll|[uU]LL|[uU]|[lL]\\b|ll|LL)?", "scope": "constant.numeric.hex.c"},
+    {"match": "(0)([0-7][0-7']*(?:[lL][uU]|ll[uU]|LL[uU]|[uU][lL]\\b|[uU]ll|[uU]LL|[uU]|[lL]\\b|ll|LL)?)", "scope": "constant.numeric.octal.c", "captures": {"1": "keyword.other.octal-prefix.c"}},
+    {"match": "(?:\\d[\\d']*)\\.?(?:\\d[\\d']*)?(?:[Ee][-+]?(?:\\d[\\d']*))?[fFlL]?", "scope": "constant.numeric.c"},
+    {"match": "\\.(?:\\d[\\d']*)(?:[Ee][-+]?(?:\\d[\\d']*))?[fFlL]?", "scope": "constant.numeric.c"},
+    {"match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.c"},
+    {"match": "##", "scope": "keyword.operator.c"},
+    {"match": "(struct)\\s([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "keyword.other.c", "2": "storage.type.c"}},
+    {"match": "(union)\\s([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "keyword.other.c", "2": "storage.type.c"}},
+    {"match": "(static)(\\s+)(inline)", "captures": {"1": "keyword.other.c", "3": "keyword.other.c"}},
+    {"match": "(static)(\\s+)(const)", "captures": {"1": "keyword.other.c", "3": "keyword.other.c"}},
+    {"match": "(static)(\\s+)(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "keyword.other.c", "3": "entity.name.type.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\*+)(\\s+)([A-Za-z_][A-Za-z0-9_]*)(?=\\()", "captures": {"1": "entity.name.type.c", "2": "keyword.operator.c", "4": "entity.name.function.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)(\\*+)([A-Za-z_][A-Za-z0-9_]*)(?=\\()", "captures": {"1": "entity.name.type.c", "3": "keyword.operator.c", "4": "entity.name.function.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)([A-Za-z_][A-Za-z0-9_]*)(?=\\()", "captures": {"1": "entity.name.type.c", "3": "entity.name.function.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\*+)(\\s+)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "entity.name.type.c", "2": "keyword.operator.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)(\\*+)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "entity.name.type.c", "3": "keyword.operator.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)([A-Za-z_][A-Za-z0-9_]*)(\\s*)(?=[;,\\[)])", "captures": {"1": "entity.name.type.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)([A-Za-z_][A-Za-z0-9_]*)(\\s*)(=)", "captures": {"1": "entity.name.type.c", "5": "keyword.operator.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(&)(\\s+)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "entity.name.type.c", "2": "keyword.operator.c"}},
+    {"match": "(?!(?:if|then|else|elseif|do|while|for|break|continue|return|goto|switch|case|default|typedef|enum|extern|static|volatile|const|inline|auto|struct|union|void|int|short|long|float|double|char|unsigned|bool|true|false|NULL)\\b)([A-Za-z_][A-Za-z0-9_]*)(\\s+)(&)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "entity.name.type.c", "3": "keyword.operator.c"}},
+    {"match": "_?[A-Z][A-Z_][A-Z0-9_]*(?=[\\s+*\\-.)\\]}?^%=/<>~|&;:,!])", "scope": "constant.other.c", "keywords": {
+        "constant.language.c": ["NULL"]
+      } },
+    {"match": "__[A-Za-z]+__", "scope": "constant.other.c"},
+    {"match": "[A-Za-z_][A-Za-z0-9_]*(?=\\()", "scope": "entity.name.function.c", "keywords": {
+        "keyword.control.c": ["if", "then", "else", "elseif", "do", "while", "for", "break", "continue", "return",
+          "goto", "switch", "case", "default"],
+        "keyword.other.c": ["typedef", "enum", "extern", "static", "volatile", "const", "inline", "auto", "struct",
+          "union"],
+        "storage.type.c": ["void", "int", "short", "long", "float", "double", "char", "unsigned", "bool"],
+        "constant.language.c": ["true", "false", "NULL"]
+      } },
+    {"match": "^(\\s*#\\s*define)(\\s+)([A-Za-z_][A-Za-z0-9_]*)", "captures": {"1": "keyword.control.directive.c"}},
+    {"match": "(#\\s*include\\s)(<.*?>)", "captures": {"1": "keyword.control.directive.c", "2": "string.quoted.other.include.c"}},
+    {"match": "(?<!#)#\\s*[A-Za-z_][A-Za-z0-9_]*", "scope": "keyword.control.directive.c"},
+    {"match": "[A-Za-z_][A-Za-z0-9_]*", "keywords": {
+        "keyword.control.c": ["if", "then", "else", "elseif", "do", "while", "for", "break", "continue", "return",
+          "goto", "switch", "case", "default"],
+        "keyword.other.c": ["typedef", "enum", "extern", "static", "volatile", "const", "inline", "auto", "struct",
+          "union"],
+        "storage.type.c": ["void", "int", "short", "long", "float", "double", "char", "unsigned", "bool"],
+        "constant.language.c": ["true", "false", "NULL"]
+      } }
+  ]
+}
