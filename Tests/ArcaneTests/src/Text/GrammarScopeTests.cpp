@@ -183,7 +183,7 @@ TEST_CASE("Grammar Markdown: loads clean, passes its scope test (with embedded J
 TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[text-syntax-data]")
 {
     // The shipped list (spec s4.7): TE3's thirteen plus TE7's C (TE7-16) and C++ (TE7-17).
-    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "HLSL", "INI", "JSON", "Lua", "Markdown",
+    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "HLSL", "INI", "JSON", "Lua", "Markdown",
                                             "Plain Text", "PowerShell", "Shell", "TOML", "XML", "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
@@ -207,7 +207,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
     // alphanumerics or the last character (a literal); it covers A-Za-z0-9_; and its extra ASCII -- the
     // characters beyond letters, digits and '_' -- is exactly the iskeyword addition below.
     const std::map<std::string, std::string> extraAscii{
-        { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
+        { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
         { "PowerShell", "-" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
@@ -259,4 +259,17 @@ TEST_CASE("Grammar C: loads clean, passes its scope test, claims .c", "[text-gra
     auto& reg = ShippedGrammars().registry;
     CHECK(reg.Detect("main.c", "", {})->Name() == "C");
     CHECK(reg.Detect("MAIN.C", "", {})->Name() == "C");   // extension matching is case-insensitive
+}
+
+TEST_CASE("Grammar C++: loads clean, passes its scope test, claims the headers (.h is C++)", "[text-grammar-cpp][text-syntax-data]")
+{
+    RequireNoGrammarProblems("CPP.arcsyntax");
+    RequireScopeTest("syntax_test_cpp.cpp");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "Game.cpp", "Game.h", "Game.hpp", "Game.inl", "Kernel.cu" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "C++");
+    }
+    CHECK(reg.Detect("main.c", "", {})->Name() == "C");
 }

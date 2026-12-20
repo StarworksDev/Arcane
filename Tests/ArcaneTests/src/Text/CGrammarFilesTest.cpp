@@ -71,3 +71,41 @@ TEST_CASE("C grammar: name, scope, .c only, lite-xl notice, both comment forms",
     CHECK(QuoteRegionEnds(g) == std::vector<std::string>{ "\"|$", "'|$" });   // 7.14: a string never runs past its line
     CheckKeywordTablesDisjoint(g);
 }
+
+TEST_CASE("C++ grammar: name, scope, the header and source extensions, lite-xl notice", "[text-grammar-cpp][text-syntax-data]")
+{
+    const nlohmann::json g = LoadGrammar("CPP.arcsyntax");
+    CHECK(g["name"] == "C++");
+    CHECK(g["scope"] == "source.cpp");
+    CHECK(g["files"] == nlohmann::json::array({ ".cpp", ".cc", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++",
+                                                ".inl", ".ino", ".cu", ".cuh" }));
+    CHECK(g["notice"].get<std::string>().find("lite-xl data/plugins/language_cpp.lua (MIT License") != std::string::npos);
+    CHECK(g["patterns"].size() == 41u);   // lite-xl's 39 + the two raw-string regions (7.14)
+    CHECK(QuoteRegionEnds(g) == std::vector<std::string>{ "\"|$", "'|$" });
+    std::size_t raw = 0;
+    for (const nlohmann::json& rule : g["patterns"])
+        raw += rule.value("scope", std::string()) == "string.quoted.raw.cpp" ? 1u : 0u;
+    CHECK(raw == 2u);
+    CheckKeywordTablesDisjoint(g);
+}
+
+TEST_CASE("No other shipped grammar claims a C or C++ extension", "[text-grammar-cpp][text-syntax-data]")
+{
+    const std::set<std::string> ours{ ".c", ".cpp", ".cc", ".cxx", ".c++", ".h", ".hh", ".hpp", ".hxx", ".h++",
+                                      ".inl", ".ino", ".cu", ".cuh" };
+    const fs::path dir = Arcane::Test::FindReferenceProjectDir().parent_path() / "data" / "Syntaxes";
+    for (const auto& entry : fs::directory_iterator(dir))
+    {
+        if (entry.path().extension() != ".arcsyntax")
+            continue;
+        std::ifstream in(entry.path());
+        const nlohmann::json g = nlohmann::json::parse(in);
+        if (g["name"] == "C" || g["name"] == "C++")
+            continue;
+        for (const nlohmann::json& f : g.value("files", nlohmann::json::array()))
+        {
+            INFO(entry.path().filename().string() << " claims " << f.get<std::string>());
+            CHECK_FALSE(ours.contains(f.get<std::string>()));
+        }
+    }
+}
