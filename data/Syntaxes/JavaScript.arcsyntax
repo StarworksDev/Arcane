@@ -1,0 +1,50 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "JavaScript",
+  "scope": "source.js",
+  "notice": "Rules translated from lite-xl data/plugins/language_js.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team). See NOTICE.md.",
+  "files": [".js", ".mjs", ".cjs", ".jsx"],
+  "firstLine": "^#!.*[ /]node\\b",
+  "comment": { "line": "//", "block": ["/*", "*/"] },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["`", "`"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "[\\[{(]\\s*(?://.*)?$", "decrease": "^\\s*[\\]})]" },
+  "wordChars": "A-Za-z0-9_$",
+  "symbols": [{ "match": "^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s*\\*?\\s*([A-Za-z_$][\\w$]*)", "name": 1, "kind": "function" }, { "match": "^\\s*(?:export\\s+)?(?:default\\s+)?(?:abstract\\s+)?class\\s+([A-Za-z_$][\\w$]*)", "name": 1, "kind": "class" }, { "match": "^\\s*(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)", "name": 1, "kind": "function" }],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "^#!.*$", "scope": "comment.line.shebang.js" },
+    { "match": "//.*$", "scope": "comment.line.double-slash.js" },
+    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.js" },
+    { "begin": "\\/(?=(?!\\/)(?:(?>[^\\\\[\\/]++|\\\\.|\\[(?:[^\\\\\\]]++|\\\\.)*+\\])*+)++\\/[gmiyuvsd]*\\s*(?:[,;\\)\\]\\}\\.]|$|\\/[\\/*]))", "end": "\\/[gmiyuvsd]*", "escape": "\\\\.", "scope": "string.regexp.js",
+      "patterns": [
+        { "begin": "\\[", "end": "\\]|$", "escape": "\\\\.", "scope": "string.regexp.js" }
+      ] },
+    { "begin": "\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.js" },
+    { "begin": "'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.js" },
+    { "begin": "`", "end": "`", "escape": "\\\\.", "scope": "string.template.js" },
+    { "match": "(-?0[xXbBoO][\\da-fA-F_]+n?)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.js", "3": "keyword.operator.js" } },
+    { "match": "(-?\\d+[0-9.eE_n]*)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.js", "3": "keyword.operator.js" } },
+    { "match": "(-?\\.?\\d+)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.js", "3": "keyword.operator.js" } },
+    { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.js" },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*(?=\\()", "scope": "entity.name.function.js", "keywords": {
+        "keyword.control.js": ["await", "break", "case", "catch", "continue", "debugger", "default", "do", "else", "finally", "for", "if", "return", "switch", "throw", "try", "while", "with", "yield"],
+        "keyword.control.import.js": ["export", "import", "from"],
+        "storage.type.js": ["class", "const", "function", "let", "var"],
+        "storage.modifier.js": ["async", "static", "extends", "get", "set"],
+        "keyword.operator.expression.js": ["delete", "in", "of", "instanceof", "new", "typeof", "void"],
+        "constant.language.js": ["true", "false", "null", "undefined", "Infinity", "NaN"],
+        "variable.language.js": ["this", "super", "arguments"]
+      } },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*", "keywords": {
+        "keyword.control.js": ["await", "break", "case", "catch", "continue", "debugger", "default", "do", "else", "finally", "for", "if", "return", "switch", "throw", "try", "while", "with", "yield"],
+        "keyword.control.import.js": ["export", "import", "from"],
+        "storage.type.js": ["class", "const", "function", "let", "var"],
+        "storage.modifier.js": ["async", "static", "extends", "get", "set"],
+        "keyword.operator.expression.js": ["delete", "in", "of", "instanceof", "new", "typeof", "void"],
+        "constant.language.js": ["true", "false", "null", "undefined", "Infinity", "NaN"],
+        "variable.language.js": ["this", "super", "arguments"]
+      } }
+  ]
+}

@@ -184,8 +184,9 @@ TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[t
 {
     // The shipped list (spec s4.7): TE3's thirteen, TE7's C (TE7-16) and C++ (TE7-17), then the rest of the
     // languages the engine repo itself uses (Python, ...).
-    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "HLSL", "INI", "JSON", "Lua", "Markdown",
-                                            "Plain Text", "PowerShell", "Python", "Shell", "TOML", "XML", "YAML" };
+    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "HLSL", "INI", "JSON", "JavaScript", "Lua",
+                                            "Markdown", "Plain Text", "PowerShell", "Python", "Shell", "TOML", "XML",
+                                            "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -209,7 +210,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
     // characters beyond letters, digits and '_' -- is exactly the iskeyword addition below.
     const std::map<std::string, std::string> extraAscii{
         { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
-        { "JSON", "" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
+        { "JSON", "" }, { "JavaScript", "$" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
         { "PowerShell", "-" }, { "Python", "" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
@@ -305,4 +306,21 @@ TEST_CASE("Grammar Python: loads clean, passes its scope test, claims .py and py
     CHECK(reg.Detect("tool", "#!/bin/sh", {})->Name() == "Shell");
     REQUIRE(reg.Find("Python") != nullptr);
     CHECK(reg.Find("Python")->Rules().Desc().notice.find("lite-xl data/plugins/language_python.lua (MIT License") != std::string::npos);
+}
+
+TEST_CASE("Grammar JavaScript: loads clean, passes its scope test, claims the module flavours and node shebangs, carries the lite-xl notice", "[text-grammar-javascript][text-syntax-data]")
+{
+    RequireNoGrammarProblems("JavaScript.arcsyntax");
+    RequireScopeTest("syntax_test_javascript.js");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "app.js", "esm.mjs", "common.cjs", "View.jsx" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "JavaScript");
+    }
+    CHECK(reg.Detect("package.json", "", {})->Name() == "JSON");   // lite-xl's JavaScript claims .json; JSON keeps it here
+    CHECK(reg.Detect("release", "#!/usr/bin/env node", {})->Name() == "JavaScript");
+    CHECK(reg.Detect("release", "#!/usr/local/bin/node --harmony", {})->Name() == "JavaScript");
+    REQUIRE(reg.Find("JavaScript") != nullptr);
+    CHECK(reg.Find("JavaScript")->Rules().Desc().notice.find("lite-xl data/plugins/language_js.lua (MIT License") != std::string::npos);
 }

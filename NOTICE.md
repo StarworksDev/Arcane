@@ -64,7 +64,7 @@ Ported grammar content (not vendored):
   these `data/Syntaxes/` grammars translate the rules of lite-xl's `data/plugins/language_*.lua` into
   the `.arcsyntax` format: `Lua.arcsyntax` (`language_lua.lua`), `Markdown.arcsyntax`
   (`language_md.lua`), `C.arcsyntax` (`language_c.lua`), `CPP.arcsyntax` (`language_cpp.lua`),
-  `Python.arcsyntax` (`language_python.lua`). Each file's `"notice"` field names the source; the
+  `Python.arcsyntax` (`language_python.lua`), `JavaScript.arcsyntax` (`language_js.lua`). Each file's `"notice"` field names the source; the
   full licence text ships beside it as `data/Syntaxes/NOTICE-lite-xl.txt`.
 
 Fonts shipped under `data/font/`:
