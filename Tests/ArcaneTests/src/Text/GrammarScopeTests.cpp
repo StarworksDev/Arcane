@@ -76,3 +76,18 @@ TEST_CASE("Grammar Arcane Log: loads clean, passes its scope test, line-local, d
     CHECK(reg.Detect("capture.out", "[03:34:40.034] [Arcane] [info] x", {})->Name() == "Arcane Log");
     CHECK(reg.Detect("capture.out", "[Section]", {})->Name() == "Plain Text");   // an INI section is neither log nor JSON
 }
+
+TEST_CASE("Grammar HLSL: loads clean, passes its scope test, marks #pragma region folds", "[text-grammar-hlsl][text-syntax-data]")
+{
+    RequireNoGrammarProblems("HLSL.arcsyntax");
+    RequireScopeTest("syntax_test_hlsl.hlsl");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "a.hlsl", "b.hlsli", "c.fx" }) CHECK(reg.Detect(f, "", {})->Name() == "HLSL");
+    REQUIRE(reg.Find("HLSL") != nullptr);
+    REQUIRE(reg.Find("HLSL")->Rules().FoldBegin() != nullptr);
+    Arcane::Text::StateTable states;
+    Arcane::Text::MatchScratch scratch{ Arcane::Text::RegexLimits{} };
+    Arcane::Text::Tokenizer t(*reg.Find("HLSL"), states, scratch);
+    CHECK(t.TokenizeLine("#pragma region Lighting", Arcane::Text::StateTable::kRoot).foldMarker == Arcane::Text::FoldMarker::Begin);
+    CHECK(t.TokenizeLine("  #pragma endregion", Arcane::Text::StateTable::kRoot).foldMarker == Arcane::Text::FoldMarker::End);
+}
