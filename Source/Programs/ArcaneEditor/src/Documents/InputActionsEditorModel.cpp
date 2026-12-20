@@ -249,6 +249,21 @@ namespace Arcane::Editor
         Validate();
     }
 
+    void InputActionsEditorModel::ReloadFrom(nlohmann::json draft)
+    {
+        const std::string key = SelectionKey();
+        draft_ = std::move(draft);
+        saved_ = draft_;
+        Validate();
+        RestoreSelectionOrAncestor(key);   // the selected ids may be gone in the new file (silent, like undo)
+    }
+
+    void InputActionsEditorModel::ExpireHistory()
+    {
+        *anchor_ = nullptr;                                         // as the destructor does: live commands see a dead model
+        anchor_ = std::make_shared<InputActionsEditorModel*>(this);
+    }
+
     void InputActionsEditorModel::SelectMap(const Guid& map) noexcept
     {
         const bool changed = selectedMap_ != map || selectedAction_.IsValid() ||

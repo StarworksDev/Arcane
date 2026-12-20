@@ -48,6 +48,7 @@
 #include "App/UndoSettings.hpp"           // m_undoLimitsApplied + ReadUndoLimits (editor.undo.*)
 #include "Scene/UndoGate.hpp"             // ResolveDocumentUndo (DocumentUndo)
 #include "Documents/DocumentHost.hpp"
+#include "Documents/ExternalAssetReload.hpp"   // ExternalReloadCtx (text editor spec s5.4)
 #include "TextEditor/View/TextSyntaxService.hpp"
 #include "Viewport/EditorCamera.hpp"
 #include "Viewport/ViewportSettings.hpp"
@@ -2459,6 +2460,10 @@ namespace Arcane::Editor
         // T5 s7.7: the post-op selection step every RunAssetOp caller runs on a returned plan (B17 and B20 extend it).
         void AfterAssetOp(const Arcane::Editor::AssetOpPlan&);
         void InvalidateAssetCaches(const Arcane::Guid&, Arcane::Editor::AssetKind);
+        // Text editor spec s5.4 (TE6-11): what ApplyExternalAssetChange needs from
+        // the app -- the ONE history (null in Play, so pruning waits; undo is
+        // blocked there anyway) and the Inspector's prune-on-invalidate.
+        [[nodiscard]] Arcane::Editor::ExternalReloadContext ExternalReloadCtx();
         // Plan C N1: InvalidateAssetCaches' device-wide texture drop is RAISED here,
         // never run on the spot: its callers can run inside the UI phase, after this
         // frame's draw lists may already name the texture by raw pointer. MainLoop

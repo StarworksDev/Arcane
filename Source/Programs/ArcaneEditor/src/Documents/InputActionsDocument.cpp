@@ -68,7 +68,44 @@ namespace Arcane::Editor
         windowLabel_ = title_ + " (Input Actions)###inputdoc_" + guid_.ToString();
         diagKey_ = "input:" + guid_.ToString();
         SelectFirstMapAndAction();
+        disk_.Capture(path_);   // TE6-11: the bytes this document opened on (the echo test's baseline)
     }
+
+    // --------------------------------------------- external file changes
+    ExternalReloadResult InputActionsDocument::ReloadFromExternalChange()
+    {
+        std::error_code ec;
+        if (!std::filesystem::exists(path_, ec))
+            return ExternalReloadResult::Failed;
+        // Capture BEFORE the read: a write racing the read can only make the
+        // next poll see a difference, never hide one behind newer bytes (6.2).
+        DiskSnapshot fresh;
+        fresh.Capture(path_);
+        nlohmann::json draft = ReadDraft(path_);
+        if (draft.is_null())
+        {
+            ARC_WARN("'{}': reload from disk failed -- keeping the in-memory copy", title_);
+            return ExternalReloadResult::Failed;
+        }
+        if (!model_.Dirty() && draft == model_.Draft())
+            return ExternalReloadResult::Unchanged;   // our own save's echo (or a touch): nothing to reload
+        if (captureTarget_.IsValid())
+        {
+            // A live rebind / add-and-listen names ids of the old draft: drop it
+            // unheard (Esc's outcome), never commit it into the replaced file.
+            capture_.Cancel();
+            pending_.reset();
+            captureTarget_ = {};
+        }
+        disk_ = fresh;                                // the bytes this reload holds
+        model_.ReloadFrom(std::move(draft));
+        PublishWarnings();
+        return ExternalReloadResult::Reloaded;
+    }
+
+    void InputActionsDocument::ExpireHistory() { model_.ExpireHistory(); }
+
+    bool InputActionsDocument::DiskDiffersFromSaved() const { return disk_.FileDiffers(path_); }
 
     void InputActionsDocument::NoteMoved(const std::filesystem::path& p)
     {
@@ -278,6 +315,7 @@ namespace Arcane::Editor
         {
             if (!InputSwallowed() && focused_ && EditorActions::Get().Pressed("document.save"))
                 if (!Save()) ARC_WARN("InputActionsDocument: save refused for '{}'", path_.generic_string());
+            ExternalStrip().Draw();   // s5.4: the History-cleared note / the conflict banner
             preview_.Sync(model_);
             if (state_.previewArmed)
             {

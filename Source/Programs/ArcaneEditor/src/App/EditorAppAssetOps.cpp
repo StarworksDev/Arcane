@@ -198,6 +198,12 @@ namespace Arcane::Editor
 
     // ---- s7.12: what a moved/removed/restored asset invalidates ------------
 
+    AE::ExternalReloadContext EditorApp::ExternalReloadCtx()
+    {
+        return { DocumentUndo(),
+                 [this](AE::EditorDocument& d) { m_inspectorHost.InvalidateSource(d); } };
+    }
+
     void EditorApp::InvalidateAssetCaches(const Arcane::Guid& g, AE::AssetKind k)
     {
         using K = AE::AssetKind;

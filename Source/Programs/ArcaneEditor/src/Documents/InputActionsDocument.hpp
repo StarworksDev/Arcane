@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Documents/DiskSnapshot.hpp"   // disk_: the own-save echo test (text editor spec s5.4)
 #include "Documents/EditorDocument.hpp"
 #include "Documents/InputActionsEditorModel.hpp"
 #include "Documents/InputActionsDocumentWidgets.hpp"
@@ -40,6 +41,7 @@ namespace Arcane::Editor
         bool Save() override
         {
             if (!model_.Save(path_)) return false;
+            disk_.Capture(path_);   // TE6-11 (finding 6.2): the bytes this document now holds on disk
             if (onSaved_ && model_.LastValidPreview()) onSaved_(guid_, *model_.LastValidPreview());
             return true;
         }
@@ -68,6 +70,17 @@ namespace Arcane::Editor
         void NoteReopened() override { model_.ReassertSelection(); }
         void NoteMoved(const std::filesystem::path& p) override;   // T5 s7.11
         bool SelectByPath(std::string_view path) override { return model_.SelectByPath(path); }
+
+        // External-change hooks (text editor spec s5.4 seam, TE6-7/TE6-11),
+        // driven by ApplyExternalAssetChange. Reload from disk DISCARDING the
+        // draft (draft and saved both become the file); Unchanged when the
+        // document is clean and the file parses to the same draft.
+        ExternalReloadResult ReloadFromExternalChange() override;
+        // Re-mints the model's anchor: every pre-reload DraftEditCommand reports IsExpired().
+        void ExpireHistory() override;
+        // True when the file no longer holds the bytes this document last
+        // loaded, saved or reloaded (finding 6.2).
+        [[nodiscard]] bool DiskDiffersFromSaved() const override;
 
         // The snapshot a rebind capture observes: the document is the sole
         // claimant of the pointer while a capture is live (ImGui's
@@ -143,5 +156,6 @@ namespace Arcane::Editor
         std::string diagKey_;                                                     // Task 11: "input:" + guid
         std::uint64_t publishedRevision_ = 0;
         std::vector<std::string> publishedWarnings_;                              // Task 11
+        DiskSnapshot disk_;   // TE6-11 (finding 6.2): the bytes this document last loaded, saved or reloaded
     };
 }

@@ -5,6 +5,7 @@
 
 #include "Documents/DocumentHost.hpp"
 #include "Documents/ExternalAssetReload.hpp"
+#include "Documents/InputActionsDocument.hpp"
 #include "Documents/MeshDocument.hpp"
 #include "Documents/ShaderEditorDocument.hpp"
 #include "Documents/SpriteDocument.hpp"
@@ -18,6 +19,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 
 using namespace Arcane;
@@ -31,6 +33,29 @@ namespace
         std::filesystem::remove_all(d);
         std::filesystem::create_directories(d);
         return d;
+    }
+
+    // The input-document tests' minimal valid .arcinput (InputActionsEditorModelTest.cpp's DocumentJson).
+    constexpr const char* kInputV1 = R"JSON({
+        "version":1,"id":"6a1d6a1d-6a1d-4a1d-8a1d-6a1d6a1d6a1d",
+        "defaultMap":"22222222-2222-4222-8222-222222222222","controlSchemes":[],
+        "actionMaps":[{"id":"22222222-2222-4222-8222-222222222222","name":"Player","actions":[
+          {"id":"33333333-3333-4333-8333-333333333333","name":"Jump","type":"Button","bindings":[
+            {"id":"44444444-4444-4444-8444-444444444444","path":"<Keyboard>/space"}]}
+        ]}]
+    })JSON";
+
+    void WriteText(const std::filesystem::path& p, const std::string& text)
+    {
+        std::ofstream(p, std::ios::binary | std::ios::trunc) << text;
+    }
+
+    // Rename the first action through the model, as the widgets do (one undo step).
+    void RenameFirstAction(InputActionsDocument& doc, const char* name)
+    {
+        nlohmann::json after = doc.Model().Draft();
+        after["actionMaps"][0]["actions"][0]["name"] = name;
+        REQUIRE(doc.Model().ApplyEdit("rename", doc.Model().Draft(), after));
     }
 }
 
@@ -197,4 +222,59 @@ TEST_CASE("mesh document: clean reload replaces the data, rebuilds the preview, 
     CHECK(doc.PreviewGeometryInvalidations() == previewDrops + 1);   // the window's preview was rebuilt (RebuildPreviewMesh)
     CHECK(republished == 1);
     CHECK_FALSE(stack.CanUndo());
+}
+
+TEST_CASE("input-actions document: clean reload replaces draft and saved, drops history", "[text-astext][input-doc]")
+{
+    auto reg = std::make_unique<Astra::Registry>(std::make_shared<Astra::ComponentRegistry>());
+    CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    const auto dir = Dir("input");
+    const auto path = dir / "p.arcinput";
+    WriteText(path, kInputV1);
+    auto doc = InputActionsDocument::Open(path, [&stack] { return &stack; });
+    REQUIRE(doc);
+    RenameFirstAction(*doc, "Leap");
+    REQUIRE(doc->Save());
+    REQUIRE(stack.CanUndo());
+    CHECK_FALSE(doc->DiskDiffersFromSaved());                 // finding 6.2: the file is the document's own save
+    CHECK(doc->ReloadFromExternalChange() == ExternalReloadResult::Unchanged);
+
+    WriteText(path, kInputV1);                                // edited outside: back to "Jump"
+    CHECK(doc->DiskDiffersFromSaved());
+    CHECK(ReloadAndClearHistory(*doc, ExternalReloadContext{ &stack, {} }) == ExternalReloadResult::Reloaded);
+    CHECK(doc->Model().Draft()["actionMaps"][0]["actions"][0]["name"] == "Jump");
+    CHECK_FALSE(doc->Dirty());                                // draft AND saved became the file
+    CHECK_FALSE(stack.CanUndo());
+    CHECK(doc->ExternalStrip().HistoryNoteShown());
+    CHECK_FALSE(doc->DiskDiffersFromSaved());                 // the reload re-captured the bytes
+}
+
+TEST_CASE("input-actions document: the asset poll after save-then-edit keeps the edits; a real change while dirty raises the banner", "[text-astext][input-doc]")
+{
+    auto reg = std::make_unique<Astra::Registry>(std::make_shared<Astra::ComponentRegistry>());
+    CommandStack stack([&reg]() -> Astra::Registry& { return *reg; });
+    const auto dir = Dir("input-dirty");
+    const auto path = dir / "p.arcinput";
+    WriteText(path, kInputV1);
+    DocumentHost host;
+    host.RegisterFactory(".arcinput", [&stack](const std::filesystem::path& p) -> std::unique_ptr<EditorDocument>
+                         { return InputActionsDocument::Open(p, [&stack] { return &stack; }); });
+    auto* doc = dynamic_cast<InputActionsDocument*>(host.OpenPath(path));
+    REQUIRE(doc);
+    const Guid guid = doc->AssetGuid();
+    const ExternalReloadContext ctx{ &stack, {} };
+
+    RenameFirstAction(*doc, "Leap");
+    REQUIRE(doc->Save());
+    RenameFirstAction(*doc, "Hop");                           // edited after the save: dirty
+    REQUIRE(doc->Dirty());
+    CHECK(ApplyExternalAssetChange(host, guid, ctx) == ExternalChangeOutcome::Unchanged);   // the save's own echo
+    CHECK(doc->Model().Draft()["actionMaps"][0]["actions"][0]["name"] == "Hop");
+    CHECK_FALSE(doc->ExternalStrip().ConflictShown());
+
+    WriteText(path, kInputV1);                                // a real change under the dirty draft
+    CHECK(ApplyExternalAssetChange(host, guid, ctx) == ExternalChangeOutcome::Conflict);
+    CHECK(doc->ExternalStrip().ConflictShown());
+    CHECK(doc->Model().Draft()["actionMaps"][0]["actions"][0]["name"] == "Hop");   // nothing lost
+    CHECK(stack.CanUndo());
 }

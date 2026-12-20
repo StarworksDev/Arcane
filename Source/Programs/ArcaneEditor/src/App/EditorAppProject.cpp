@@ -671,21 +671,15 @@ namespace Arcane::Editor
                 // the material LOOKS like, so its thumbnail (and every
                 // instance's below it) is re-harvested.
                 InvalidateMaterialThumb(e.guid);
+                // Text editor spec s5.4 (TE6-11): the asset's own open editor
+                // goes through the one external-change seam -- its own save's
+                // echo does nothing, clean reloads with its history cleared
+                // (+ the note), dirty raises its conflict banner.
+                (void)Arcane::Editor::ApplyExternalAssetChange(m_documents, e.guid, ExternalReloadCtx());
                 m_documents.ForEach([&](Arcane::Editor::EditorDocument& d)
                 {
-                    auto* doc = dynamic_cast<Arcane::Editor::ShaderEditorDocument*>(&d);
-                    if (!doc)
-                        return;
-                    if (doc->AssetGuid() == e.guid)
-                    {
-                        if (doc->Dirty())
-                            ARC_WARN("'{}' changed on disk but has unsaved edits here -- "
-                                     "keeping yours (Save overwrites the disk version)",
-                                     e.name);
-                        else
-                            (void)doc->ReloadFromExternalChange();
-                    }
-                    else if (doc->DependsOn(e.guid))
+                    if (auto* doc = dynamic_cast<Arcane::Editor::ShaderEditorDocument*>(&d);
+                        doc && doc->AssetGuid() != e.guid && doc->DependsOn(e.guid))
                         doc->RefreshParentChain();
                 });
                 continue;
@@ -723,6 +717,40 @@ namespace Arcane::Editor
                 it->second = mtime;
                 if (m_materialThumbs)
                     m_materialThumbs->InvalidateMesh(e.guid);
+                // TE6-11: the scene's MeshCache (never invalidated on an external
+                // edit before; the same call InvalidateAssetCaches(g, Mesh) makes),
+                // then the open mesh editor through the s5.4 seam.
+                if (m_resolver)
+                    m_resolver->InvalidateMesh(e.guid);
+                (void)Arcane::Editor::ApplyExternalAssetChange(m_documents, e.guid, ExternalReloadCtx());
+                continue;
+            }
+
+            // TE6-11 (text editor spec s5.4): sprites and input-action assets
+            // get the same mtime-baseline bookkeeping (first sighting is the
+            // baseline, not an event). Their documents have no onAssetSaved
+            // re-baseline, so their own save bounces back here on the next
+            // sweep -- harmless: ApplyExternalAssetChange asks
+            // DiskDiffersFromSaved() first, and a save's echo answers false.
+            if (e.kind == Arcane::Editor::AssetKind::Sprite || e.kind == Arcane::Editor::AssetKind::InputActions)
+            {
+                const auto path = project->ResolveAsset(Arcane::AssetId::FromGuid(e.guid));
+                if (!path)
+                    continue;
+                std::error_code ec;
+                const auto mtime = std::filesystem::last_write_time(*path, ec);
+                if (ec)
+                    continue;   // deleted/unreadable -- documents keep last-good
+                const auto [it, inserted] = m_materialMtimes.try_emplace(path->generic_string(), mtime);
+                if (inserted || it->second == mtime)
+                {
+                    it->second = mtime;
+                    continue;   // first sighting is the baseline, not an event
+                }
+                it->second = mtime;
+                if (e.kind == Arcane::Editor::AssetKind::Sprite)
+                    InvalidateAssetCaches(e.guid, e.kind);   // the scene's SpriteCache, open document or not
+                (void)Arcane::Editor::ApplyExternalAssetChange(m_documents, e.guid, ExternalReloadCtx());
                 continue;
             }
 

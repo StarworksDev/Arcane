@@ -120,6 +120,14 @@ namespace Arcane::Editor
         void RestoreDraft(const nlohmann::json& draft);
         void RestoreSelectionOrAncestor(std::string_view key);   // silent; trimmed to the deepest surviving ancestor
 
+        // Text editor spec s5.4: the file changed under a clean model. Draft
+        // AND saved become the file (Dirty() == false), the preview revalidates,
+        // and the selection keeps its deepest level that still exists (silent).
+        void ReloadFrom(nlohmann::json draft);
+        // Orphan every step pushed so far (DraftEditCommand holds anchor_ weakly):
+        // the old anchor is nulled, as the destructor does, and a fresh one minted.
+        void ExpireHistory();
+
     private:
         void Validate();
         bool OwnerOfBinding(const Guid& binding, Guid& map, Guid& action) const;
