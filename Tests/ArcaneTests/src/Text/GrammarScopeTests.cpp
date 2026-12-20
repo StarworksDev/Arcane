@@ -186,7 +186,7 @@ TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[t
     // languages the engine repo itself uses (Python, ...).
     const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "CSS", "HLSL", "HTML", "INI",
                                             "JSON", "JavaScript", "Lua", "Markdown", "Plain Text", "PowerShell",
-                                            "Python", "Shell", "TOML", "XML", "YAML" };
+                                            "Python", "Shell", "TOML", "TypeScript", "XML", "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -212,7 +212,8 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
         { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "CSS", "-" }, { "HLSL", "" },
         { "HTML", "-" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "JavaScript", "$" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
-        { "PowerShell", "-" }, { "Python", "" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
+        { "PowerShell", "-" }, { "Python", "" }, { "Shell", "" }, { "TOML", "-" }, { "TypeScript", "$" },
+        { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
     {
@@ -354,4 +355,19 @@ TEST_CASE("Grammar HTML: loads clean, passes its scope test (with embedded JavaS
         CHECK(html->Embeds()[i] != nullptr);   // <script> and <style> bodies resolve to shipped grammars
     }
     CHECK(html->Rules().Desc().notice.find("lite-xl data/plugins/language_html.lua (MIT License") != std::string::npos);
+}
+
+TEST_CASE("Grammar TypeScript: loads clean, passes its scope test, claims .ts/.mts/.cts/.tsx, credits lite-xl for its JavaScript rules", "[text-grammar-typescript][text-syntax-data]")
+{
+    RequireNoGrammarProblems("TypeScript.arcsyntax");
+    RequireScopeTest("syntax_test_typescript.ts");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "release.ts", "esm.mts", "common.cts", "App.tsx", "types.d.ts" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "TypeScript");
+    }
+    CHECK(reg.Detect("app.js", "", {})->Name() == "JavaScript");
+    REQUIRE(reg.Find("TypeScript") != nullptr);
+    CHECK(reg.Find("TypeScript")->Rules().Desc().notice.find("lite-xl data/plugins/language_js.lua (MIT License") != std::string::npos);
 }

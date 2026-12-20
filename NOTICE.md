@@ -65,9 +65,10 @@ Ported grammar content (not vendored):
   into the `.arcsyntax` format: `Lua.arcsyntax` (`language_lua.lua`), `Markdown.arcsyntax`
   (`language_md.lua`), `C.arcsyntax` (`language_c.lua`), `CPP.arcsyntax` (`language_cpp.lua`),
   `Python.arcsyntax` (`language_python.lua`), `JavaScript.arcsyntax` (`language_js.lua`),
-  `CSS.arcsyntax` (`language_css.lua`), `HTML.arcsyntax` (`language_html.lua`). Each file's
-  `"notice"` field names the source; the full licence text ships beside it as
-  `data/Syntaxes/NOTICE-lite-xl.txt`.
+  `CSS.arcsyntax` (`language_css.lua`), `HTML.arcsyntax` (`language_html.lua`), and
+  `TypeScript.arcsyntax`, which repeats `JavaScript.arcsyntax`'s rules (`language_js.lua`) beside
+  its own original TypeScript rules. Each file's `"notice"` field names the source; the full licence
+  text ships beside it as `data/Syntaxes/NOTICE-lite-xl.txt`.
 
 Fonts shipped under `data/font/`:
 

@@ -184,3 +184,24 @@ return 0; // c++
 ```
 @@ <- markup.fenced_code.block.markdown
 @@^ markup.fenced_code.block.markdown
+```ts
+@@ <- markup.fenced_code.block.markdown
+@@^^^ markup.fenced_code.block.markdown
+let n: number = 1 as const;
+@@ <- storage.type.ts
+@@^ storage.type.ts
+@@     ^^^^^^ support.type.primitive.ts
+@@                ^^ keyword.operator.expression.ts
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```typescript
+@@ <- markup.fenced_code.block.markdown
+@@^^^^^^^^^^^ markup.fenced_code.block.markdown
+interface Hub { name: string }
+@@ <- storage.type.ts
+@@^^^^^^^ storage.type.ts
+@@        ^^^ entity.name.type.ts
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown

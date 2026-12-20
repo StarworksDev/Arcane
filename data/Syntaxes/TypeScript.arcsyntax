@@ -1,0 +1,55 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "TypeScript",
+  "scope": "source.ts",
+  "notice": "JavaScript rules translated from lite-xl data/plugins/language_js.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team); the TypeScript rules are original. See NOTICE.md.",
+  "files": [".ts", ".mts", ".cts", ".tsx"],
+  "comment": { "line": "//", "block": ["/*", "*/"] },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["`", "`"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "[\\[{(]\\s*(?://.*)?$", "decrease": "^\\s*[\\]})]" },
+  "wordChars": "A-Za-z0-9_$",
+  "symbols": [{ "match": "^\\s*(?:export\\s+)?(?:default\\s+)?(?:async\\s+)?function\\s*\\*?\\s*([A-Za-z_$][\\w$]*)", "name": 1, "kind": "function" }, { "match": "^\\s*(?:export\\s+)?(?:default\\s+)?(?:abstract\\s+)?class\\s+([A-Za-z_$][\\w$]*)", "name": 1, "kind": "class" }, { "match": "^\\s*(?:export\\s+)?(?:const|let|var)\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:async\\s*)?(?:function\\b|\\([^)]*\\)\\s*=>|[A-Za-z_$][\\w$]*\\s*=>)", "name": 1, "kind": "function" }, { "match": "^\\s*(?:export\\s+)?(?:declare\\s+)?(?:interface|type|enum|namespace)\\s+([A-Za-z_$][\\w$]*)", "name": 1, "kind": "type" }],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "^#!.*$", "scope": "comment.line.shebang.ts" },
+    { "match": "//.*$", "scope": "comment.line.double-slash.ts" },
+    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.ts" },
+    { "begin": "\\/(?=(?!\\/)(?:(?>[^\\\\[\\/]++|\\\\.|\\[(?:[^\\\\\\]]++|\\\\.)*+\\])*+)++\\/[gmiyuvsd]*\\s*(?:[,;\\)\\]\\}\\.]|$|\\/[\\/*]))", "end": "\\/[gmiyuvsd]*", "escape": "\\\\.", "scope": "string.regexp.ts",
+      "patterns": [
+        { "begin": "\\[", "end": "\\]|$", "escape": "\\\\.", "scope": "string.regexp.ts" }
+      ] },
+    { "begin": "\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.ts" },
+    { "begin": "'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.ts" },
+    { "begin": "`", "end": "`", "escape": "\\\\.", "scope": "string.template.ts" },
+    { "match": "(-?0[xXbBoO][\\da-fA-F_]+n?)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.ts", "3": "keyword.operator.ts" } },
+    { "match": "(-?\\d+[0-9.eE_n]*)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.ts", "3": "keyword.operator.ts" } },
+    { "match": "(-?\\.?\\d+)(\\s*)(\\/(?!\\/|\\*))?", "captures": { "1": "constant.numeric.ts", "3": "keyword.operator.ts" } },
+    { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.ts" },
+    { "match": "@[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*)*", "scope": "entity.name.function.decorator.ts" },
+    { "match": "(?<![\\w$.])(class|interface|enum|namespace)(\\s+)([A-Za-z_$][A-Za-z0-9_$]*)", "captures": { "1": "storage.type.ts", "3": "entity.name.type.ts" } },
+    { "match": "(?<![\\w$.])(type)(\\s+)([A-Za-z_$][A-Za-z0-9_$]*)(?=\\s*[<=])", "captures": { "1": "storage.type.ts", "3": "entity.name.type.ts" } },
+    { "match": "(?<![\\w$])(?:[A-Z](?=[A-Za-z0-9_$]*[a-z])[A-Za-z0-9_$]*|[A-Z])(?![\\w$(])", "scope": "entity.name.type.ts" },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*(?=\\()", "scope": "entity.name.function.ts", "keywords": {
+        "keyword.control.ts": ["await", "break", "case", "catch", "continue", "debugger", "default", "do", "else", "finally", "for", "if", "return", "switch", "throw", "try", "while", "with", "yield"],
+        "keyword.control.import.ts": ["export", "import", "from"],
+        "storage.type.ts": ["class", "const", "function", "let", "var", "interface", "enum", "namespace"],
+        "storage.modifier.ts": ["async", "static", "extends", "get", "set", "declare", "readonly", "abstract", "implements", "public", "private", "protected", "override"],
+        "keyword.operator.expression.ts": ["delete", "in", "of", "instanceof", "new", "typeof", "void", "as", "satisfies", "keyof", "infer", "is", "asserts", "unique"],
+        "constant.language.ts": ["true", "false", "null", "undefined", "Infinity", "NaN"],
+        "variable.language.ts": ["this", "super", "arguments"],
+        "support.type.primitive.ts": ["any", "unknown", "never", "string", "number", "boolean", "bigint", "symbol", "object"]
+      } },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*", "keywords": {
+        "keyword.control.ts": ["await", "break", "case", "catch", "continue", "debugger", "default", "do", "else", "finally", "for", "if", "return", "switch", "throw", "try", "while", "with", "yield"],
+        "keyword.control.import.ts": ["export", "import", "from"],
+        "storage.type.ts": ["class", "const", "function", "let", "var", "interface", "enum", "namespace"],
+        "storage.modifier.ts": ["async", "static", "extends", "get", "set", "declare", "readonly", "abstract", "implements", "public", "private", "protected", "override"],
+        "keyword.operator.expression.ts": ["delete", "in", "of", "instanceof", "new", "typeof", "void", "as", "satisfies", "keyof", "infer", "is", "asserts", "unique"],
+        "constant.language.ts": ["true", "false", "null", "undefined", "Infinity", "NaN"],
+        "variable.language.ts": ["this", "super", "arguments"],
+        "support.type.primitive.ts": ["any", "unknown", "never", "string", "number", "boolean", "bigint", "symbol", "object"]
+      } }
+  ]
+}

@@ -19,6 +19,7 @@
     { "begin": "^\\s*```\\s*(?:html|htm)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.html", "embed": "HTML" },
     { "begin": "^\\s*```\\s*(?:python|py)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.python", "embed": "Python" },
     { "begin": "^\\s*```\\s*(?:js|javascript)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.javascript", "embed": "JavaScript" },
+    { "begin": "^\\s*```\\s*(?:ts|typescript)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.typescript", "embed": "TypeScript" },
     { "begin": "^\\s*```\\s*css\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.css", "embed": "CSS" },
     { "begin": "^\\s*```\\s*c\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.c", "embed": "C" },
     { "begin": "^\\s*```\\s*(?:cpp|c\\+\\+)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.cpp", "embed": "C++" },
