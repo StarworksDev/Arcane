@@ -61,11 +61,11 @@ Ported grammar content (not vendored):
 
 - **lite-xl** (https://github.com/lite-xl/lite-xl), MIT License, Copyright (c) 2020 rxi,
   Copyright (c) 2020-2022 Francesco Abbate, Copyright (c) 2022-present Lite XL Team --
-  `data/Syntaxes/Lua.arcsyntax`, `data/Syntaxes/Markdown.arcsyntax`, `data/Syntaxes/C.arcsyntax` and
-  `data/Syntaxes/CPP.arcsyntax` translate the rules of `data/plugins/language_lua.lua`,
-  `data/plugins/language_md.lua`, `data/plugins/language_c.lua` and `data/plugins/language_cpp.lua` into
-  the `.arcsyntax` format. Each file's `"notice"` field names the source; the full licence
-  text ships beside it as `data/Syntaxes/NOTICE-lite-xl.txt`.
+  these `data/Syntaxes/` grammars translate the rules of lite-xl's `data/plugins/language_*.lua` into
+  the `.arcsyntax` format: `Lua.arcsyntax` (`language_lua.lua`), `Markdown.arcsyntax`
+  (`language_md.lua`), `C.arcsyntax` (`language_c.lua`), `CPP.arcsyntax` (`language_cpp.lua`),
+  `Python.arcsyntax` (`language_python.lua`). Each file's `"notice"` field names the source; the
+  full licence text ships beside it as `data/Syntaxes/NOTICE-lite-xl.txt`.
 
 Fonts shipped under `data/font/`:
 

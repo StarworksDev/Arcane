@@ -182,9 +182,10 @@ TEST_CASE("Grammar Markdown: loads clean, passes its scope test (with embedded J
 
 TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[text-syntax-data]")
 {
-    // The shipped list (spec s4.7): TE3's thirteen plus TE7's C (TE7-16) and C++ (TE7-17).
+    // The shipped list (spec s4.7): TE3's thirteen, TE7's C (TE7-16) and C++ (TE7-17), then the rest of the
+    // languages the engine repo itself uses (Python, ...).
     const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "HLSL", "INI", "JSON", "Lua", "Markdown",
-                                            "Plain Text", "PowerShell", "Shell", "TOML", "XML", "YAML" };
+                                            "Plain Text", "PowerShell", "Python", "Shell", "TOML", "XML", "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -209,7 +210,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
     const std::map<std::string, std::string> extraAscii{
         { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
-        { "PowerShell", "-" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
+        { "PowerShell", "-" }, { "Python", "" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
     {
@@ -272,4 +273,36 @@ TEST_CASE("Grammar C++: loads clean, passes its scope test, claims the headers (
         CHECK(reg.Detect(f, "", {})->Name() == "C++");
     }
     CHECK(reg.Detect("main.c", "", {})->Name() == "C");
+}
+
+TEST_CASE("Shipped grammars: no file name or extension is claimed by two grammars", "[text-syntax-data]")
+{
+    // Detect takes the first claimant in search order, so a second claim would be dead -- or would silently win
+    // when the files are renamed. Every `files` entry belongs to exactly one shipped grammar.
+    auto& reg = ShippedGrammars().registry;
+    std::map<std::string, std::string> owner;
+    for (const std::string& name : reg.Names())
+        for (const std::string& f : reg.Find(name)->Rules().Desc().files)
+        {
+            const auto [it, fresh] = owner.emplace(f, name);
+            INFO(name << " claims " << f << (fresh ? std::string() : ", already claimed by " + it->second));
+            CHECK(fresh);
+        }
+}
+
+TEST_CASE("Grammar Python: loads clean, passes its scope test, claims .py and python shebangs, carries the lite-xl notice", "[text-grammar-python][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Python.arcsyntax");
+    RequireScopeTest("syntax_test_python.py");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "tool.py", "gui.pyw", "stubs.pyi", "script.rpy", "scripts/BUILD.PY" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "Python");
+    }
+    CHECK(reg.Detect("tool", "#!/usr/bin/env python3", {})->Name() == "Python");
+    CHECK(reg.Detect("tool", "#!/usr/bin/python", {})->Name() == "Python");
+    CHECK(reg.Detect("tool", "#!/bin/sh", {})->Name() == "Shell");
+    REQUIRE(reg.Find("Python") != nullptr);
+    CHECK(reg.Find("Python")->Rules().Desc().notice.find("lite-xl data/plugins/language_python.lua (MIT License") != std::string::npos);
 }

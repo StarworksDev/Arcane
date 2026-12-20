@@ -1,0 +1,1469 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Python",
+  "scope": "source.python",
+  "notice": "Rules translated from lite-xl data/plugins/language_python.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team). See NOTICE.md.",
+  "files": [".py", ".pyw", ".pyi", ".rpy"],
+  "firstLine": "^#!.*[ /]python",
+  "comment": { "line": "#", "block": ["\"\"\"", "\"\"\""] },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "(?::|[\\[{(])\\s*(?:#.*)?$", "decrease": "^\\s*(?:elif|else|except|finally)\\b" },
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [{ "match": "^\\s*(?:async\\s+)?def\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "function" }, { "match": "^\\s*class\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "type" }],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+    { "begin": "^\\s*\\K\"\"\"", "end": "\"\"\"", "scope": "comment.block.documentation.python" },
+    { "begin": "^(?=\\s*def\\s)", "end": ":",
+      "patterns": [
+        { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+        { "begin": "\\(", "end": "\\)",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "begin": "->", "end": "(?=:)", "scope": "keyword.operator.python",
+              "patterns": [
+                { "begin": "\\[", "end": "\\]",
+                  "patterns": [
+                    { "begin": "\\[", "end": "\\]",
+                      "patterns": [
+                        { "match": "\\|", "scope": "keyword.operator.python" },
+                        { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                            "constant.language.python": ["None"]
+                          } }
+                      ] },
+                    { "match": "\\|", "scope": "keyword.operator.python" },
+                    { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                        "constant.language.python": ["None"]
+                      } }
+                  ] },
+                { "match": "\\|", "scope": "keyword.operator.python" },
+                { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                    "constant.language.python": ["None"]
+                  } }
+              ] },
+            { "begin": ":\\s*", "end": "(?<=[\\[\\]\\w])(?![\\[\\]\\w])|$|(?=#)",
+              "patterns": [
+                { "begin": "\\[", "end": "\\]",
+                  "patterns": [
+                    { "begin": "\\[", "end": "\\]",
+                      "patterns": [
+                        { "match": "\\|", "scope": "keyword.operator.python" },
+                        { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                            "constant.language.python": ["None"]
+                          } }
+                      ] },
+                    { "match": "\\|", "scope": "keyword.operator.python" },
+                    { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                        "constant.language.python": ["None"]
+                      } }
+                  ] },
+                { "match": "\\|", "scope": "keyword.operator.python" },
+                { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                    "constant.language.python": ["None"]
+                  } }
+              ] },
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "begin": "\\{", "end": "\\}",
+                  "patterns": [
+                    { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                    { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                    { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                    { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                    { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                    { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                    { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                      "patterns": [
+                        { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                      ] },
+                    { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                      "patterns": [
+                        { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                      ] },
+                    { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                    { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                    { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                    { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                    { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                    { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                        "keyword.control.import.python": ["import", "from", "as"],
+                        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                        "storage.type.python": ["def", "class", "lambda"],
+                        "storage.modifier.global.python": ["global", "nonlocal"],
+                        "variable.language.self.python": ["self"],
+                        "constant.language.python": ["None", "True", "False"]
+                      } },
+                    { "match": "[A-Za-z_]\\w+", "keywords": {
+                        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                        "keyword.control.import.python": ["import", "from", "as"],
+                        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                        "storage.type.python": ["def", "class", "lambda"],
+                        "storage.modifier.global.python": ["global", "nonlocal"],
+                        "variable.language.self.python": ["self"],
+                        "constant.language.python": ["None", "True", "False"]
+                      } }
+                  ] },
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "begin": "\\{", "end": "\\}",
+                  "patterns": [
+                    { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                    { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                    { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                    { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                    { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                    { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                    { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                      "patterns": [
+                        { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                      ] },
+                    { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                      "patterns": [
+                        { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                      ] },
+                    { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                    { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                    { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                    { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                    { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                    { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                        "keyword.control.import.python": ["import", "from", "as"],
+                        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                        "storage.type.python": ["def", "class", "lambda"],
+                        "storage.modifier.global.python": ["global", "nonlocal"],
+                        "variable.language.self.python": ["self"],
+                        "constant.language.python": ["None", "True", "False"]
+                      } },
+                    { "match": "[A-Za-z_]\\w+", "keywords": {
+                        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                        "keyword.control.import.python": ["import", "from", "as"],
+                        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                        "storage.type.python": ["def", "class", "lambda"],
+                        "storage.modifier.global.python": ["global", "nonlocal"],
+                        "variable.language.self.python": ["self"],
+                        "constant.language.python": ["None", "True", "False"]
+                      } }
+                  ] },
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "begin": "->", "end": "(?=:)", "scope": "keyword.operator.python",
+          "patterns": [
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "begin": "\\[", "end": "\\]",
+                  "patterns": [
+                    { "match": "\\|", "scope": "keyword.operator.python" },
+                    { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                        "constant.language.python": ["None"]
+                      } }
+                  ] },
+                { "match": "\\|", "scope": "keyword.operator.python" },
+                { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                    "constant.language.python": ["None"]
+                  } }
+              ] },
+            { "match": "\\|", "scope": "keyword.operator.python" },
+            { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                "constant.language.python": ["None"]
+              } }
+          ] },
+        { "begin": ":\\s*", "end": "(?<=[\\[\\]\\w])(?![\\[\\]\\w])|$|(?=#)",
+          "patterns": [
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "begin": "\\[", "end": "\\]",
+                  "patterns": [
+                    { "match": "\\|", "scope": "keyword.operator.python" },
+                    { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                        "constant.language.python": ["None"]
+                      } }
+                  ] },
+                { "match": "\\|", "scope": "keyword.operator.python" },
+                { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                    "constant.language.python": ["None"]
+                  } }
+              ] },
+            { "match": "\\|", "scope": "keyword.operator.python" },
+            { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                "constant.language.python": ["None"]
+              } }
+          ] },
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "begin": "\\[", "end": "\\]",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+        { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+        { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+        { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+        { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+        { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+          ] },
+        { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+          ] },
+        { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+        { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+        { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+        { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+        { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+        { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } },
+        { "match": "[A-Za-z_]\\w+", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } }
+      ] },
+    { "begin": "^(?=\\s*(?:for|if|elif|while|match|case|except)\\s)", "end": ":",
+      "patterns": [
+        { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "begin": "\\[", "end": "\\]",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+        { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+        { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+        { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+        { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+        { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+          ] },
+        { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+          ] },
+        { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+        { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+        { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+        { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+        { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+        { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } },
+        { "match": "[A-Za-z_]\\w+", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } }
+      ] },
+    { "match": "(else):", "captures": { "1": "keyword.control.python" } },
+    { "match": "(try):", "captures": { "1": "keyword.control.python" } },
+    { "match": "(lambda)\\s.+:", "captures": { "1": "storage.type.python" } },
+    { "match": "(class)\\s+([A-Za-z_]\\w+).*:", "captures": { "1": "storage.type.python", "2": "entity.name.type.python" } },
+    { "begin": ":\\s*", "end": "(?<=[\\[\\]\\w])(?![\\[\\]\\w])|$|(?=#)",
+      "patterns": [
+        { "begin": "\\[", "end": "\\]",
+          "patterns": [
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "\\|", "scope": "keyword.operator.python" },
+                { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                    "constant.language.python": ["None"]
+                  } }
+              ] },
+            { "match": "\\|", "scope": "keyword.operator.python" },
+            { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+                "constant.language.python": ["None"]
+              } }
+          ] },
+        { "match": "\\|", "scope": "keyword.operator.python" },
+        { "match": "\\w+", "scope": "entity.name.type.python", "keywords": {
+            "constant.language.python": ["None"]
+          } }
+      ] },
+    { "begin": "\\{", "end": "\\}",
+      "patterns": [
+        { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "begin": "\\[", "end": "\\]",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+        { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+        { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+        { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+        { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+        { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+          "patterns": [
+            { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+          ] },
+        { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+          "patterns": [
+            { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+          ] },
+        { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+        { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+        { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+        { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+        { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+        { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } },
+        { "match": "[A-Za-z_]\\w+", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } }
+      ] },
+    { "begin": "\\[", "end": "\\]",
+      "patterns": [
+        { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "begin": "\\[", "end": "\\]",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "begin": "\\{", "end": "\\}",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "begin": "\\[", "end": "\\]",
+              "patterns": [
+                { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+                { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+                { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+                { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+                { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+                { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+                { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+                  ] },
+                { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+                  "patterns": [
+                    { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                    { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+                  ] },
+                { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+                { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+                { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+                { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+                { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+                { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } },
+                { "match": "[A-Za-z_]\\w+", "keywords": {
+                    "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                    "keyword.control.import.python": ["import", "from", "as"],
+                    "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                    "storage.type.python": ["def", "class", "lambda"],
+                    "storage.modifier.global.python": ["global", "nonlocal"],
+                    "variable.language.self.python": ["self"],
+                    "constant.language.python": ["None", "True", "False"]
+                  } }
+              ] },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+        { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+        { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+        { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+        { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+        { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+          "patterns": [
+            { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+          ] },
+        { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+          "patterns": [
+            { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+            { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+          ] },
+        { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+        { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+        { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+        { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+        { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+        { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } },
+        { "match": "[A-Za-z_]\\w+", "keywords": {
+            "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+            "keyword.control.import.python": ["import", "from", "as"],
+            "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+            "storage.type.python": ["def", "class", "lambda"],
+            "storage.modifier.global.python": ["global", "nonlocal"],
+            "variable.language.self.python": ["self"],
+            "constant.language.python": ["None", "True", "False"]
+          } }
+      ] },
+    { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+    { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+    { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+    { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+    { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+    { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+      "patterns": [
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+      ] },
+    { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+      "patterns": [
+        { "begin": "\\{", "end": "\\}",
+          "patterns": [
+            { "match": "#.*$", "scope": "comment.line.number-sign.python" },
+            { "match": "[uUrR](?=\")", "scope": "storage.type.string.python" },
+            { "begin": "[ruU]?\"\"\"", "end": "\"\"\"", "escape": "\\\\.", "scope": "string.quoted.double.block.python" },
+            { "begin": "[ruU]?'''", "end": "'''", "escape": "\\\\.", "scope": "string.quoted.single.block.python" },
+            { "begin": "[ruU]?\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.python" },
+            { "begin": "[ruU]?'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.python" },
+            { "begin": "f\"", "end": "\"|$", "escape": "\\\\.", "scope": "string.quoted.double.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.double.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.double.format.python" }
+              ] },
+            { "begin": "f'", "end": "'|$", "escape": "\\\\.", "scope": "string.quoted.single.format.python",
+              "patterns": [
+                { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+                { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+              ] },
+            { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+            { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+            { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+            { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+            { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+            { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } },
+            { "match": "[A-Za-z_]\\w+", "keywords": {
+                "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+                "keyword.control.import.python": ["import", "from", "as"],
+                "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+                "storage.type.python": ["def", "class", "lambda"],
+                "storage.modifier.global.python": ["global", "nonlocal"],
+                "variable.language.self.python": ["self"],
+                "constant.language.python": ["None", "True", "False"]
+              } }
+          ] },
+        { "match": "\\\\.", "scope": "string.quoted.single.format.python" },
+        { "match": "[^\"\\\\{}']+", "scope": "string.quoted.single.format.python" }
+      ] },
+    { "match": "0[xboXBO][\\da-fA-F_]+", "scope": "constant.numeric.python" },
+    { "match": "\\d+[\\d.eE_]*", "scope": "constant.numeric.python" },
+    { "match": "\\.?\\d+", "scope": "constant.numeric.python" },
+    { "match": "(?<![-\\w])-(?=[\\d.])", "scope": "constant.numeric.python" },
+    { "match": "[-+=/*^%<>!~|&]", "scope": "keyword.operator.python" },
+    { "match": "[A-Za-z_]\\w*(?=\\()", "scope": "entity.name.function.python", "keywords": {
+        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+        "keyword.control.import.python": ["import", "from", "as"],
+        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+        "storage.type.python": ["def", "class", "lambda"],
+        "storage.modifier.global.python": ["global", "nonlocal"],
+        "variable.language.self.python": ["self"],
+        "constant.language.python": ["None", "True", "False"]
+      } },
+    { "match": "[A-Za-z_]\\w+", "keywords": {
+        "keyword.control.python": ["if", "elif", "else", "for", "while", "break", "continue", "return", "try", "except", "finally", "raise", "with", "yield", "pass", "match", "case", "assert", "del", "async", "await"],
+        "keyword.control.import.python": ["import", "from", "as"],
+        "keyword.operator.logical.python": ["and", "or", "not", "is", "in"],
+        "storage.type.python": ["def", "class", "lambda"],
+        "storage.modifier.global.python": ["global", "nonlocal"],
+        "variable.language.self.python": ["self"],
+        "constant.language.python": ["None", "True", "False"]
+      } }
+  ]
+}
