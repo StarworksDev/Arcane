@@ -397,8 +397,11 @@ namespace Arcane::Editor
                     requests.showInExplorer = true;
                 if (ImGui::MenuItem("Copy Path", nullptr, false, hasAssetSelection))
                     requests.copyAssetPath = true;
+                // Arcane's text editor, then the OS default handler (TE7-11 routes both through FileOpener).
                 if (ImGui::MenuItem("Open as text", nullptr, false, hasAssetSelection))
                     requests.openAssetAsText = true;
+                if (ImGui::MenuItem("Open in system editor", nullptr, false, hasAssetSelection))
+                    requests.openAssetInSystemEditor = true;
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("View"))

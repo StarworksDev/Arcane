@@ -387,8 +387,11 @@ namespace Arcane::Editor
         ImGui::Separator();
         if (ImGui::MenuItem("Show in Explorer"))
             actions.showInExplorer = e.guid;
+        // Arcane's text editor, then the OS default handler (TE7-11 routes both through FileOpener).
         if (ImGui::MenuItem("Open as text"))
             actions.openAsText = e.guid;
+        if (ImGui::MenuItem("Open in system editor"))
+            actions.openInSystemEditor = e.guid;
         if (ImGui::MenuItem("Copy Path"))
             actions.copyPath = e.guid;
         if (ImGui::MenuItem("Copy Guid"))

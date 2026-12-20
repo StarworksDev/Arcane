@@ -164,7 +164,10 @@ namespace Arcane::Editor
         // or focus its tab. A file with a dedicated editor opens locked
         // (Enable editing). Null when the file cannot be opened as text; the
         // reason is logged ("Open as text: ...") and lands in the Console.
-        // Called by FileOpener's ArcaneText backend (TE7-9) and TE7 wiring.
+        // Callers today: the Assets "Open as text" entry points (Asset Browser
+        // row menu, Assets menu, asset Inspector page) via AssetPathAction;
+        // TE7-11 re-routes them through FileOpener, whose Arcane backend
+        // (TE7-9) calls this.
         Arcane::Editor::EditorDocument* OpenAsText(const std::filesystem::path& path);
 
 #if !defined(ARC_BUILD_DIST)

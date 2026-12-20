@@ -101,7 +101,8 @@ namespace Arcane::Editor
         bool exitEditor = false;     // File -> Exit
         bool showInExplorer = false;   // Assets -> Show in Explorer (on the browser's tracked row)
         bool copyAssetPath = false;    // Assets -> Copy Path        (on the browser's tracked row)
-        bool openAssetAsText = false;  // Assets -> Open as text     (on the browser's tracked row)
+        bool openAssetAsText = false;  // Assets -> Open as text     (on the browser's tracked row; Arcane's text editor)
+        bool openAssetInSystemEditor = false;   // Assets -> Open in system editor (on the browser's tracked row; the OS default handler)
         bool togglePhysicsOverlay = false;   // View -> Physics Overlay
 #if !defined(ARC_BUILD_DIST)
         // Build -> Diagnostics -> Crash GPU (diagnostics test). Dev-only, and

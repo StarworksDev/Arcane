@@ -332,7 +332,15 @@ namespace Arcane::Editor
                 ImGui::TextUnformatted(ICON_LC_TRIANGLE_ALERT);
                 ImGui::PopStyleColor();
                 ImGui::SameLine();
-                ImGui::TextWrapped("%s -- fix it in a text editor (Assets > Open as text), then reopen.",
+                // Assets > Open as text opens Arcane's text editor, locked (this
+                // asset has its own editor) until Enable editing; TE7-11 routes
+                // it through FileOpener. A malformed file's document is keyed by
+                // its path, not the id it gains once fixed, so the text save
+                // cannot reload it; and while the text tab is open, opening the
+                // asset focuses that tab (one tab per file, spec s5.3) -- so both
+                // close before the reopen.
+                ImGui::TextWrapped("%s -- fix it as text (Assets > Open as text, then Enable editing) and save; "
+                                   "then close this tab and the text tab and reopen the asset.",
                                    model_.Diagnostics().front().c_str());
                 ImGui::Separator();
             }

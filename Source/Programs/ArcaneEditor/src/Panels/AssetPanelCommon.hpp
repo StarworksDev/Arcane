@@ -62,7 +62,15 @@ namespace Arcane::Editor
     {
         Arcane::Guid createInstanceOf, createSpriteFrom, setBootScene,
                      showInExplorer, copyPath, copyGuid,
-                     openAsText;   // Open as text: hand the asset file to the OS default editor (input editor spec s6)
+                     // Open as text: the asset file in Arcane's text editor
+                     // (EditorApp::OpenAsText; an asset with its own editor
+                     // opens locked behind Enable editing, text editor spec s5.4).
+                     openAsText,
+                     // Open in system editor: hand the asset file to the OS
+                     // default handler (OsShell::OpenAsText, falling back to
+                     // Open With; input editor spec s6). TE7-11 routes both
+                     // through FileOpener.
+                     openInSystemEditor;
         std::filesystem::path openScene;
         // Source/ in the Asset Browser, step 2: a Source row's Open (double-
         // click, the Asset page's Open button, the context menu's Open --

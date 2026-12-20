@@ -422,6 +422,7 @@ TEST_CASE("DrawAssetPage: a texture with a derived child fits 392x330; every act
         { ICON_LC_EXTERNAL_LINK, "Open",             "##asset_open",         &actions.openAsset },
         { ICON_LC_FOLDER_OPEN,   "Show in Explorer", "##asset_explorer",     &actions.showInExplorer },
         { ICON_LC_FILE_TEXT,     "Open as text",     "##asset_astext",       &actions.openAsText },
+        { ICON_LC_SQUARE_ARROW_OUT_UP_RIGHT, "Open in system editor", "##asset_systemeditor", &actions.openInSystemEditor },
         { ICON_LC_COPY,          "Copy Path",        "##asset_copypath",     &actions.copyPath },
         { ICON_LC_STICKER,       "Create Sprite",    "##asset_createsprite", &actions.createSpriteFrom },
     };

@@ -17,7 +17,7 @@
 #include "Settings/SettingsWindow.hpp"
 #include "Panels/ConsoleModel.hpp"   // ProblemsChip (s8.2)
 #include "Panels/EditorPanels.hpp"
-#include "Project/OsShell.hpp"   // AssetPathAction's Show in Explorer / Open as text (s4.6)
+#include "Project/OsShell.hpp"   // AssetPathAction's Show in Explorer / Open in system editor (s4.6)
 #include "Project/StartPageModel.hpp"   // DialogStartDir / BuildStartPage (spec 2026-09-30 s8.4)
 #include "Scene/SelectionOps.hpp"
 #include "Remote/SelectionCommand.hpp"   // editor.selection.get (Servitor P0 Task 25)
@@ -95,6 +95,7 @@
 #include <cstdint>
 #include <cstdio>      // std::snprintf (the Rename modal's prefill)
 #include <filesystem>
+#include <functional>   // AssetPathAction's openAsText callback
 #include <memory>
 #include <optional>
 #include <string>
@@ -275,12 +276,15 @@ namespace Arcane::Editor
             return nullptr;
         }
 
-        // Assets -> Show in Explorer / Copy Path / Open as text, on a resolved asset Guid.
-        // Extracted so the menu-bar route (the panel's tracked row) and the
-        // Asset Browser's own row context menu (AssetBrowserPanel.cpp) resolve the
-        // SAME way -- one implementation, two entry points.
+        // Assets -> Show in Explorer / Copy Path / Open as text / Open in system
+        // editor, on a resolved asset Guid. Extracted so the menu-bar route (the
+        // panel's tracked row) and the Asset Browser's own row context menu
+        // (AssetBrowserPanel.cpp) resolve the SAME way -- one implementation, two
+        // entry points. `openAsText` is the app's EditorApp::OpenAsText (Arcane's
+        // text editor; it logs its own failure); empty = not requested.
         void AssetPathAction(const Arcane::Project* proj, const Arcane::Guid& guid,
-                             bool showInExplorer, bool copyPath, bool openAsText = false)
+                             bool showInExplorer, bool copyPath, bool openInSystemEditor = false,
+                             const std::function<void(const std::filesystem::path&)>& openAsText = {})
         {
             const auto assetPath = proj
                 ? proj->ResolveAsset(Arcane::AssetId::FromGuid(guid))
@@ -299,15 +303,23 @@ namespace Arcane::Editor
             }
             if (copyPath)
                 ImGui::SetClipboardText(assetPath->string().c_str());
+            // TE7-11 routes both of these through FileOpener (Open With).
             if (openAsText)
+            {
+                // Arcane's text editor (text editor spec s5.4): an asset with
+                // its own editor opens locked behind Enable editing, and a save
+                // there reloads that editor. A failure is logged by OpenAsText
+                // ("Open as text: <why>") -- never a silent hand-off to the OS.
+                openAsText(*assetPath);
+            }
+            if (openInSystemEditor)
             {
                 // The OS default handler (a .arcinput is JSON: the user's text
                 // editor); no association falls back to Open With inside
-                // OsShell::OpenAsText. With the JSON tab retired this is the
-                // repair banner's only route.
+                // OsShell::OpenAsText.
                 const OsShell::ShellResult r = OsShell::OpenAsText(*assetPath);
                 if (r != OsShell::ShellResult::Ok)
-                    ARC_WARN("Assets: Open as text failed for '{}' ({})",
+                    ARC_WARN("Assets: Open in system editor failed for '{}' ({})",
                              assetPath->generic_string(), OsShell::Describe(r));
             }
         }
@@ -3334,14 +3346,19 @@ namespace Arcane::Editor
             ls.sceneAction = { Arcane::Editor::SceneIntent::Exit, {} };
         }
 
-        // Assets -> Show in Explorer / Copy Path / Open as text, on the panel's tracked
-        // selection (Task 10: repointed from the frozen m_assetBrowser.selected
-        // to m_assetModel.selected -- see Task 9's carry-over note).
-        if ((menuReq.showInExplorer || menuReq.copyAssetPath || menuReq.openAssetAsText) &&
+        // Assets -> Show in Explorer / Copy Path / Open as text / Open in system
+        // editor, on the panel's tracked selection (Task 10: repointed from the
+        // frozen m_assetBrowser.selected to m_assetModel.selected -- see Task 9's
+        // carry-over note).
+        if ((menuReq.showInExplorer || menuReq.copyAssetPath || menuReq.openAssetAsText ||
+             menuReq.openAssetInSystemEditor) &&
             m_assetModel.selected.IsValid())
         {
             AssetPathAction(m_runtime->CurrentProject(), m_assetModel.selected,
-                            menuReq.showInExplorer, menuReq.copyAssetPath, menuReq.openAssetAsText);
+                            menuReq.showInExplorer, menuReq.copyAssetPath, menuReq.openAssetInSystemEditor,
+                            menuReq.openAssetAsText ? std::function<void(const std::filesystem::path&)>(
+                                                          [this](const std::filesystem::path& p) { (void)OpenAsText(p); })
+                                                    : std::function<void(const std::filesystem::path&)>{});
         }
 
         // Assets -> Create -> <kind>...  TASK 12: the two ShowSaveFileDialog
@@ -3671,7 +3688,10 @@ namespace Arcane::Editor
         if (panelActions.copyPath.IsValid())
             AssetPathAction(m_runtime->CurrentProject(), panelActions.copyPath, false, true);
         if (panelActions.openAsText.IsValid())
-            AssetPathAction(m_runtime->CurrentProject(), panelActions.openAsText, false, false, true);
+            AssetPathAction(m_runtime->CurrentProject(), panelActions.openAsText, false, false, false,
+                            [this](const std::filesystem::path& p) { (void)OpenAsText(p); });
+        if (panelActions.openInSystemEditor.IsValid())
+            AssetPathAction(m_runtime->CurrentProject(), panelActions.openInSystemEditor, false, false, true);
         // Spec s6's new context-menu entry: Copy Guid, straight to the
         // clipboard (no file resolution needed -- unlike copyPath/
         // showInExplorer, a guid needs no project lookup to be copyable).

@@ -224,7 +224,7 @@ namespace Arcane::Editor
     // fitted to the Assets-only Inspector at 1080p by node-page s5.6)
     // Layout order: thumb (height-aware) beside or above name + kind/subkind/
     // inst pills -> path row -> guid row (click copies) -> cook row -> ONE icon
-    // row (Open, Show in Explorer, Open as text, Copy Path, + one kind-specific
+    // row (Open, Show in Explorer, Open as text, Open in system editor, Copy Path, + one kind-specific
     // action; what does not fit overflows into ##asset_more) -> "Derived (N)"
     // section -> (texture) "Import" section. Drawn only for a resolved entry:
     // the Inspector window is the container, and it owns the "No selection"
@@ -390,7 +390,9 @@ namespace Arcane::Editor
         std::vector<PageAction> row;
         row.push_back({ ICON_LC_EXTERNAL_LINK, "Open", "##asset_open", true, [&] { actions.openAsset = e->guid; } });
         row.push_back({ ICON_LC_FOLDER_OPEN, "Show in Explorer", "##asset_explorer", true, [&] { actions.showInExplorer = e->guid; } });
+        // Arcane's text editor, then the OS default handler (TE7-11 routes both through FileOpener).
         row.push_back({ ICON_LC_FILE_TEXT, "Open as text", "##asset_astext", true, [&] { actions.openAsText = e->guid; } });
+        row.push_back({ ICON_LC_SQUARE_ARROW_OUT_UP_RIGHT, "Open in system editor", "##asset_systemeditor", true, [&] { actions.openInSystemEditor = e->guid; } });
         row.push_back({ ICON_LC_COPY, "Copy Path", "##asset_copypath", true, [&] { actions.copyPath = e->guid; } });
         if (e->kind == AssetKind::Material)
             row.push_back({ ICON_LC_LAYERS, "New Instance...", "##asset_newinstance", true, [&] { actions.createInstanceOf = e->guid; } });
