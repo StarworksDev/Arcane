@@ -311,11 +311,18 @@ namespace Arcane::Text
         {
             ScopeTable& scopes;
             GrammarRulesData& out;
+            // One compile per distinct pattern text. .arcsyntax has no include, so nested regions repeat their
+            // rules at every level (Python's brackets: ~1600 patterns, ~40 distinct); a compiled Regex is
+            // immutable and shared read-only (spec s4.2), and the tokenizer keys its per-rule state by rule
+            // index, never by Regex, so rules may share one.
+            std::unordered_map<std::string, std::shared_ptr<const Regex>, TransparentStringHash, std::equal_to<>> compiled;
 
             std::expected<std::shared_ptr<const Regex>, GrammarError> Re(const std::string& pattern, const std::string& path)
             {
+                if (const auto it = compiled.find(pattern); it != compiled.end()) return it->second;
                 auto re = Regex::Compile(pattern, RegexOptions::Ucp);
                 if (!re) return Fail(path, re.error().message + " (at offset " + std::to_string(re.error().offset) + ")");
+                compiled.emplace(pattern, *re);
                 return *re;
             }
 

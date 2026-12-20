@@ -93,6 +93,35 @@ TEST_CASE("CompileGrammarRules: a capture group beyond the pattern's groups is r
     CHECK(r.error().rulePath == "patterns[0].captures");
 }
 
+TEST_CASE("CompileGrammarRules: a pattern text compiles once -- every rule that repeats it shares the Regex", "[text-grammar]")
+{
+    // .arcsyntax has no include, so a grammar with nested regions (Python's brackets, Rust's nested comments)
+    // repeats the same rule text at every level: ~1600 patterns but ~40 distinct ones in Python.arcsyntax. A
+    // compiled Regex is immutable and shared read-only (spec s4.2), so one compile per distinct text suffices.
+    ScopeTable scopes;
+    const auto rules = CompileGrammarRules(Desc(R"j({"format":"arcsyntax","version":1,"name":"T","scope":"s.t",
+        "patterns":[
+          {"begin":"\\[","end":"\\]","patterns":[
+            {"match":"#.*$","scope":"comment.a.t"},
+            {"begin":"\\[","end":"\\]","escape":"\\\\.","patterns":[{"match":"#.*$","scope":"comment.b.t"}]}]},
+          {"match":"#.*$"},
+          {"match":"\\]"}]})j"), scopes);
+    REQUIRE(rules.has_value());
+    const GrammarRules& g = **rules;
+    REQUIRE(g.RootRules().size() == 3u);
+    const CompiledRule& outer = g.Rule(g.RootRules()[0]);
+    REQUIRE(outer.children.size() == 2u);
+    const CompiledRule& inner = g.Rule(outer.children[1]);
+    CHECK(outer.match.get() == inner.match.get());                                 // the same begin text
+    CHECK(outer.end.get() == inner.end.get());                                     // the same end text
+    CHECK(g.Rule(g.RootRules()[2]).match.get() == outer.end.get());               // a match equal to an end
+    const Regex* comment = g.Rule(g.RootRules()[1]).match.get();
+    CHECK(g.Rule(outer.children[0]).match.get() == comment);                      // scopes differ, the regex does not
+    CHECK(g.Rule(inner.children[0]).match.get() == comment);
+    CHECK(outer.match.get() != outer.end.get());                                   // different texts stay apart
+    CHECK(scopes.Name(g.Rule(inner.children[0]).scope.id) == "comment.b.t");
+}
+
 TEST_CASE("LinkGrammar: embeds are resolved by name, versions are stamped, rules are shared", "[text-grammar]")
 {
     ScopeTable scopes;
