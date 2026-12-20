@@ -186,7 +186,8 @@ TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[t
     // languages the engine repo itself uses (Python, ...).
     const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "CSS", "HLSL", "HTML", "INI",
                                             "JSON", "JavaScript", "Lua", "Markdown", "Plain Text", "PowerShell",
-                                            "Python", "Rust", "Shell", "TOML", "TypeScript", "XML", "YAML" };
+                                            "Python", "Rust", "Shell", "Svelte", "TOML", "TypeScript", "XML",
+                                            "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -212,7 +213,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
         { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "CSS", "-" }, { "HLSL", "" },
         { "HTML", "-" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "JavaScript", "$" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
-        { "PowerShell", "-" }, { "Python", "" }, { "Rust", "" }, { "Shell", "" }, { "TOML", "-" }, { "TypeScript", "$" },
+        { "PowerShell", "-" }, { "Python", "" }, { "Rust", "" }, { "Shell", "" }, { "Svelte", "$" }, { "TOML", "-" }, { "TypeScript", "$" },
         { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
@@ -390,4 +391,21 @@ TEST_CASE("Grammar Rust: loads clean, passes its scope test, claims .rs", "[text
     CHECK(open.endState != Arcane::Text::StateTable::kRoot);   // one level is still open
     const Arcane::Text::LineTokens close = t.TokenizeLine("*/ fn", open.endState);
     CHECK(close.endState == Arcane::Text::StateTable::kRoot);
+}
+
+TEST_CASE("Grammar Svelte: loads clean, passes its scope test (script as TypeScript or JavaScript, style as CSS, {expressions} as TypeScript), claims .svelte", "[text-grammar-svelte][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Svelte.arcsyntax");
+    RequireScopeTest("syntax_test_svelte.svelte");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("ArcaneHub/src/lib/components/Button.svelte", "", {})->Name() == "Svelte");
+    const auto svelte = reg.Find("Svelte");
+    REQUIRE(svelte != nullptr);
+    CHECK(svelte->Rules().Desc().notice.empty());   // original work, nothing ported
+    for (std::size_t i = 0; i < svelte->Embeds().size(); ++i)
+    {
+        INFO(svelte->Rules().EmbedNames()[i]);
+        CHECK(svelte->Embeds()[i] != nullptr);   // TypeScript, JavaScript and CSS all resolve
+    }
+    CHECK(svelte->Rules().EmbedNames().size() == 3u);
 }

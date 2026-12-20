@@ -1,0 +1,85 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Svelte",
+  "scope": "text.svelte",
+  "files": [".svelte"],
+  "comment": { "block": ["<!--", "-->"] },
+  "brackets": [["<", ">"], ["{", "}"], ["(", ")"], ["[", "]"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["{", "}"], ["(", ")"], ["[", "]"]],
+  "indent": { "increase": "(?:<(?!(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\\b)[A-Za-z][^/>]*(?<!/)>|\\{[#:][^}]*\\}|[\\[{(])\\s*$", "decrease": "^\\s*(?:</|\\{[:/]|[\\]})])" },
+  "wordChars": "A-Za-z0-9_$",
+  "symbols": [{ "match": "^\\s*(?:export\\s+)?(?:async\\s+)?function\\s+([A-Za-z_$][\\w$]*)", "name": 1, "kind": "function" }, { "match": "\\{#snippet\\s+([A-Za-z_$][\\w$]*)", "name": 1, "kind": "snippet" }],
+  "lineLocal": false,
+  "patterns": [
+    { "begin": "<!--", "end": "-->", "scope": "comment.block.svelte" },
+    { "begin": "<script\\b(?=[^>]*\\blang\\s*=\\s*[\"']?(?:ts|typescript)\\b)", "end": "</script\\s*>", "scope": "entity.name.tag.svelte", "contentScope": "meta.tag.svelte",
+      "patterns": [
+        { "begin": ">", "end": "(?=</script\\s*>)", "scope": "entity.name.tag.svelte", "contentScope": "meta.embedded.block.typescript", "embed": "TypeScript" },
+        { "match": "\\b(on|bind|class|use|transition|in|out|animate|let|style)(:)([\\w.|-]+)", "captures": { "1": "keyword.other.directive.svelte", "2": "keyword.other.directive.svelte", "3": "entity.other.attribute-name.svelte" } },
+        { "match": "[A-Za-z_@:][\\w:.-]*", "scope": "entity.other.attribute-name.svelte" },
+        { "match": "=", "scope": "punctuation.separator.key-value.svelte" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+      ] },
+    { "begin": "<script\\b", "end": "</script\\s*>", "scope": "entity.name.tag.svelte", "contentScope": "meta.tag.svelte",
+      "patterns": [
+        { "begin": ">", "end": "(?=</script\\s*>)", "scope": "entity.name.tag.svelte", "contentScope": "meta.embedded.block.javascript", "embed": "JavaScript" },
+        { "match": "\\b(on|bind|class|use|transition|in|out|animate|let|style)(:)([\\w.|-]+)", "captures": { "1": "keyword.other.directive.svelte", "2": "keyword.other.directive.svelte", "3": "entity.other.attribute-name.svelte" } },
+        { "match": "[A-Za-z_@:][\\w:.-]*", "scope": "entity.other.attribute-name.svelte" },
+        { "match": "=", "scope": "punctuation.separator.key-value.svelte" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+      ] },
+    { "begin": "<style\\b", "end": "</style\\s*>", "scope": "entity.name.tag.svelte", "contentScope": "meta.tag.svelte",
+      "patterns": [
+        { "begin": ">", "end": "(?=</style\\s*>)", "scope": "entity.name.tag.svelte", "contentScope": "meta.embedded.block.css", "embed": "CSS" },
+        { "match": "\\b(on|bind|class|use|transition|in|out|animate|let|style)(:)([\\w.|-]+)", "captures": { "1": "keyword.other.directive.svelte", "2": "keyword.other.directive.svelte", "3": "entity.other.attribute-name.svelte" } },
+        { "match": "[A-Za-z_@:][\\w:.-]*", "scope": "entity.other.attribute-name.svelte" },
+        { "match": "=", "scope": "punctuation.separator.key-value.svelte" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+      ] },
+    { "begin": "\\{[#:/@][A-Za-z]+(?:\\s+if\\b)?", "end": "\\}", "scope": "keyword.control.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" },
+    { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" },
+    { "begin": "</?(?=[A-Za-z])", "end": "/?>", "scope": "punctuation.definition.tag.svelte", "contentScope": "meta.tag.svelte",
+      "patterns": [
+        { "match": "(?<=<|</)[A-Z][\\w.]*", "scope": "entity.name.type.svelte" },
+        { "match": "(?<=<|</)[A-Za-z][\\w:.-]*", "scope": "entity.name.tag.svelte" },
+        { "match": "\\b(on|bind|class|use|transition|in|out|animate|let|style)(:)([\\w.|-]+)", "captures": { "1": "keyword.other.directive.svelte", "2": "keyword.other.directive.svelte", "3": "entity.other.attribute-name.svelte" } },
+        { "match": "[A-Za-z_@:][\\w:.-]*", "scope": "entity.other.attribute-name.svelte" },
+        { "match": "=", "scope": "punctuation.separator.key-value.svelte" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.svelte",
+          "patterns": [
+            { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+          ] },
+        { "begin": "\\{", "end": "\\}", "scope": "punctuation.section.embedded.svelte", "contentScope": "meta.embedded.expression.svelte", "embed": "TypeScript" }
+      ] },
+    { "match": "&(?:[A-Za-z][A-Za-z0-9]*|#[0-9]+|#x[0-9A-Fa-f]+);", "scope": "constant.character.entity.svelte" }
+  ]
+}
