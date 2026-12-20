@@ -1,0 +1,19 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Git Ignore",
+  "scope": "source.gitignore",
+  "files": [".gitignore"],
+  "comment": { "line": "#" },
+  "brackets": [["[", "]"]],
+  "autoClose": [["[", "]"]],
+  "wordChars": "A-Za-z0-9_.-",
+  "lineLocal": true,
+  "patterns": [
+    { "match": "^#.*$", "scope": "comment.line.number-sign.gitignore" },
+    { "match": "^!", "scope": "keyword.operator.negation.gitignore" },
+    { "match": "\\\\.", "scope": "constant.character.escape.gitignore" },
+    { "match": "\\*\\*|[*?]", "scope": "keyword.operator.glob.gitignore" },
+    { "match": "\\[(?:\\\\.|[^\\]\\\\])*\\]", "scope": "keyword.operator.glob.gitignore" }
+  ]
+}

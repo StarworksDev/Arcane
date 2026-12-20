@@ -1,0 +1,30 @@
+#! arcsyntax-test grammar="Git Attributes" marker="#>"
+# Default: auto-detect text.
+#> <- comment.line.number-sign.gitattributes
+#>^^^^^^^^^^^^^^^^^^^^^^^^^^ comment.line.number-sign.gitattributes
+*       text=auto
+#> <- string.unquoted.pattern.gitattributes
+#>      ^^^^ entity.other.attribute-name.gitattributes
+#>          ^ punctuation.separator.key-value.gitattributes
+#>           ^^^^ string.unquoted.value.gitattributes
+*.bat   text eol=crlf
+#> <- string.unquoted.pattern.gitattributes
+#>^^^ string.unquoted.pattern.gitattributes
+#>      ^^^^ entity.other.attribute-name.gitattributes
+#>           ^^^ entity.other.attribute-name.gitattributes
+#>               ^^^^ string.unquoted.value.gitattributes
+*.png   binary -diff !merge
+#> <- string.unquoted.pattern.gitattributes
+#>^^^ string.unquoted.pattern.gitattributes
+#>      ^^^^^^ entity.other.attribute-name.gitattributes
+#>             ^ keyword.operator.gitattributes
+#>              ^^^^ entity.other.attribute-name.gitattributes
+#>                   ^ keyword.operator.gitattributes
+#>                    ^^^^^ entity.other.attribute-name.gitattributes
+[attr]lfs filter=lfs diff=lfs merge=lfs -text
+#> <- keyword.other.macro.gitattributes
+#>^^^^ keyword.other.macro.gitattributes
+#>    ^^^ entity.name.function.macro.gitattributes
+#>        ^^^^^^ entity.other.attribute-name.gitattributes
+#>                                      ^ keyword.operator.gitattributes
+#>                                       ^^^^ entity.other.attribute-name.gitattributes

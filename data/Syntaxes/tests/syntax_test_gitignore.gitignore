@@ -1,0 +1,28 @@
+#! arcsyntax-test grammar="Git Ignore" marker="#>"
+# -- Build output --
+#> <- comment.line.number-sign.gitignore
+#>^^^^^^^^^^^^^^^^^^ comment.line.number-sign.gitignore
+/Binaries/
+#> <- none
+#>^^^^^^^^ none
+!ArcaneHub/crates/arcane_release/src/bin/
+#> <- keyword.operator.negation.gitignore
+#>^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ none
+*.vcxproj.filters
+#> <- keyword.operator.glob.gitignore
+#>^^^^^^^^^^^^^^^ none
+**/node_modules/**
+#> <- keyword.operator.glob.gitignore
+#>^^^^^^^^^^^^^^ none
+#>              ^^ keyword.operator.glob.gitignore
+[Bb]in/ file?.tmp
+#> <- keyword.operator.glob.gitignore
+#>^^ keyword.operator.glob.gitignore
+#>  ^^^ none
+#>          ^ keyword.operator.glob.gitignore
+\#not-a-comment \!literal
+#> <- constant.character.escape.gitignore
+#>^^^^^^^^^^^^^ none
+#>              ^^ constant.character.escape.gitignore
+docs/ # not a comment either
+#>    ^^^^^^^^^^^^^^^^^^^^^^ none

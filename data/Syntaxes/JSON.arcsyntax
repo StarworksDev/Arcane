@@ -4,7 +4,7 @@
   "name": "JSON",
   "scope": "source.json",
   "files": [".json", ".jsonc", ".arcmat", ".arcproj", ".arcscene", ".arctheme", ".arcsyntax", ".arcmesh",
-            ".arcsprite", ".arcinput", ".arcdiag", ".arcplugin", ".arcmodule", ".meta"],
+            ".arcsprite", ".arcinput", ".arcdiag", ".arcplugin", ".arcmodule", ".meta", ".gltf"],
   "firstLine": "^\\s*(?:\\{\\s*(?:\"|\\}|$)|\\[\\s*(?:[\\[{\"\\]]|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?\\s*[,\\]]|(?:true|false|null)\\s*[,\\]]|$))",
   "comment": { "line": "//", "block": ["/*", "*/"] },
   "brackets": [["{", "}"], ["[", "]"]],

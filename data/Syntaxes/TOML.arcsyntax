@@ -3,7 +3,7 @@
   "version": 1,
   "name": "TOML",
   "scope": "source.toml",
-  "files": [".toml"],
+  "files": [".toml", "cargo.lock"],
   "comment": { "line": "#" },
   "brackets": [["[", "]"], ["{", "}"]],
   "autoClose": [["\"", "\""], ["'", "'"], ["[", "]"], ["{", "}"]],

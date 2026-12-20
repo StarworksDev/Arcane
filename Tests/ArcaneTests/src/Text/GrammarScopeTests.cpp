@@ -184,10 +184,10 @@ TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[t
 {
     // The shipped list (spec s4.7): TE3's thirteen, TE7's C (TE7-16) and C++ (TE7-17), then the rest of the
     // languages the engine repo itself uses (Python, ...).
-    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "CSS", "HLSL", "HTML", "INI",
-                                            "JSON", "JavaScript", "Lua", "Markdown", "Plain Text", "PowerShell",
-                                            "Python", "Rust", "Shell", "Svelte", "TOML", "TypeScript", "XML",
-                                            "YAML" };
+    const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "CSS", "Git Attributes",
+                                            "Git Ignore", "HLSL", "HTML", "INI", "JSON", "JavaScript", "Lua",
+                                            "Markdown", "Plain Text", "PowerShell", "Python", "Rust", "Shell",
+                                            "Svelte", "TOML", "TypeScript", "XML", "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -210,11 +210,12 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
     // alphanumerics or the last character (a literal); it covers A-Za-z0-9_; and its extra ASCII -- the
     // characters beyond letters, digits and '_' -- is exactly the iskeyword addition below.
     const std::map<std::string, std::string> extraAscii{
-        { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "CSS", "-" }, { "HLSL", "" },
-        { "HTML", "-" }, { "INI", "-." },   // INI: iskeyword+=45,46
+        { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "CSS", "-" },
+        { "Git Attributes", "-." }, { "Git Ignore", "-." }, { "HLSL", "" }, { "HTML", "-" },
+        { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "JavaScript", "$" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
-        { "PowerShell", "-" }, { "Python", "" }, { "Rust", "" }, { "Shell", "" }, { "Svelte", "$" }, { "TOML", "-" }, { "TypeScript", "$" },
-        { "XML", "-.:" }, { "YAML", "-" } };
+        { "PowerShell", "-" }, { "Python", "" }, { "Rust", "" }, { "Shell", "" }, { "Svelte", "$" },
+        { "TOML", "-" }, { "TypeScript", "$" }, { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
     {
@@ -408,4 +409,35 @@ TEST_CASE("Grammar Svelte: loads clean, passes its scope test (script as TypeScr
         CHECK(svelte->Embeds()[i] != nullptr);   // TypeScript, JavaScript and CSS all resolve
     }
     CHECK(svelte->Rules().EmbedNames().size() == 3u);
+}
+
+TEST_CASE("Grammar Git Ignore and Git Attributes: load clean, pass their scope tests, claim .gitignore and .gitattributes by whole name", "[text-grammar-git][text-syntax-data]")
+{
+    RequireNoGrammarProblems("GitIgnore.arcsyntax");
+    RequireNoGrammarProblems("GitAttributes.arcsyntax");
+    RequireScopeTest("syntax_test_gitignore.gitignore");
+    RequireScopeTest("syntax_test_gitattributes.gitattributes");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect(".gitignore", "", {})->Name() == "Git Ignore");
+    CHECK(reg.Detect("ArcaneHub/.gitignore", "", {})->Name() == "Git Ignore");
+    CHECK(reg.Detect(".gitattributes", "", {})->Name() == "Git Attributes");
+    CHECK(reg.Detect("ThirdParty/Catch2/.gitattributes", "", {})->Name() == "Git Attributes");
+    CHECK(reg.Detect(".gitconfig", "", {})->Name() == "INI");   // unchanged
+    for (const char* name : { "Git Ignore", "Git Attributes" })
+    {
+        INFO(name);
+        REQUIRE(reg.Find(name) != nullptr);
+        CHECK(reg.Find(name)->Rules().Desc().notice.empty());   // original work, nothing ported
+        CHECK(reg.Find(name)->Rules().Desc().lineLocal);
+    }
+}
+
+TEST_CASE("Small claims: .gltf is JSON, Cargo.lock is TOML (whole name; other .lock files stay plain)", "[text-grammar-json][text-grammar-toml][text-syntax-data]")
+{
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("Tests/ArcaneTests/data/gltf/nested.gltf", "", {})->Name() == "JSON");
+    CHECK(reg.Detect("Scene.GLTF", "", {})->Name() == "JSON");
+    CHECK(reg.Detect("ArcaneHub/src-tauri/Cargo.lock", "", {})->Name() == "TOML");
+    CHECK(reg.Detect("package-lock.json", "", {})->Name() == "JSON");
+    CHECK(reg.Detect("pnpm.lock", "", {})->Name() == "Plain Text");
 }

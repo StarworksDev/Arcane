@@ -1,0 +1,20 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Git Attributes",
+  "scope": "source.gitattributes",
+  "files": [".gitattributes"],
+  "comment": { "line": "#" },
+  "brackets": [["[", "]"]],
+  "autoClose": [["\"", "\""], ["[", "]"]],
+  "wordChars": "A-Za-z0-9_.-",
+  "lineLocal": true,
+  "patterns": [
+    { "match": "^\\s*#.*$", "scope": "comment.line.number-sign.gitattributes" },
+    { "match": "^\\s*(\\[attr\\])(\\S+)", "captures": { "1": "keyword.other.macro.gitattributes", "2": "entity.name.function.macro.gitattributes" } },
+    { "match": "^\\s*(?:\"(?:[^\"\\\\]|\\\\.)*\"|\\S+)", "scope": "string.unquoted.pattern.gitattributes" },
+    { "match": "(?<=\\s)[-!]", "scope": "keyword.operator.gitattributes" },
+    { "match": "([A-Za-z0-9_.][A-Za-z0-9_.-]*)(=)(\\S*)", "captures": { "1": "entity.other.attribute-name.gitattributes", "2": "punctuation.separator.key-value.gitattributes", "3": "string.unquoted.value.gitattributes" } },
+    { "match": "[A-Za-z0-9_.][A-Za-z0-9_.-]*", "scope": "entity.other.attribute-name.gitattributes" }
+  ]
+}
