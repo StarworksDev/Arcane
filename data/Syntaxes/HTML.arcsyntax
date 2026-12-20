@@ -1,0 +1,32 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "HTML",
+  "scope": "text.html",
+  "notice": "Rules translated from lite-xl data/plugins/language_html.lua (MIT License; Copyright (c) 2020 rxi, 2020-2022 Francesco Abbate, 2022-present Lite XL Team). See NOTICE.md.",
+  "files": [".html", ".htm", ".xhtml"],
+  "firstLine": "^\\s*<!(?i:doctype)\\s+html\\b",
+  "comment": { "block": ["<!--", "-->"] },
+  "brackets": [["<", ">"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["<", ">"]],
+  "indent": { "increase": "<(?!(?:area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\\b)[A-Za-z][^/>]*(?<!/)>\\s*$", "decrease": "^\\s*</" },
+  "wordChars": "A-Za-z0-9_-",
+  "symbols": [{ "match": "<([A-Za-z][\\w-]*)[^>]*\\bid\\s*=\\s*[\"']([^\"']+)", "name": 2, "kind": "element" }],
+  "lineLocal": false,
+  "patterns": [
+    { "begin": "<\\s*[sS][cC][rR][iI][pP][tT](?=[\\s>]).*?>", "end": "<\\s*/\\s*[sS][cC][rR][iI][pP][tT]\\s*>", "scope": "entity.name.tag.html", "contentScope": "meta.embedded.block.javascript", "embed": "JavaScript" },
+    { "begin": "<\\s*[sS][tT][yY][lL][eE](?=[\\s>]).*?>", "end": "<\\s*/\\s*[sS][tT][yY][lL][eE]\\s*>", "scope": "entity.name.tag.html", "contentScope": "meta.embedded.block.css", "embed": "CSS" },
+    { "begin": "<!--", "end": "-->", "scope": "comment.block.html" },
+    { "begin": "(?<=>)(?=[^<>])|(?<=>)$", "end": "(?=<)" },
+    { "begin": "\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.html" },
+    { "begin": "'", "end": "'", "escape": "\\\\.", "scope": "string.quoted.single.html" },
+    { "match": "0x[0-9a-fA-F]+", "scope": "constant.numeric.html" },
+    { "match": "-?\\d+[\\d.]*f?", "scope": "constant.numeric.html" },
+    { "match": "-?\\.?\\d+f?", "scope": "constant.numeric.html" },
+    { "match": "(?<=<)![A-Za-z_][A-Za-z0-9_]*", "scope": "keyword.other.doctype.html" },
+    { "match": "(?<=<)[A-Za-z_][A-Za-z0-9_]*", "scope": "entity.name.tag.html" },
+    { "match": "(?<=<)/[A-Za-z_][A-Za-z0-9_]*", "scope": "entity.name.tag.html" },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*", "scope": "entity.other.attribute-name.html" },
+    { "match": "[/<>=]", "scope": "keyword.operator.html" }
+  ]
+}

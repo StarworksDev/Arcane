@@ -1,0 +1,87 @@
+#! arcsyntax-test grammar="HTML" marker="@>"
+<!DOCTYPE html>
+@> <- keyword.operator.html
+@>^^^^^^^ keyword.other.doctype.html
+@>        ^^^^ entity.other.attribute-name.html
+@>            ^ keyword.operator.html
+<html lang="en">
+@> <- keyword.operator.html
+@>^^^ entity.name.tag.html
+@>    ^^^^ entity.other.attribute-name.html
+@>        ^ keyword.operator.html
+@>         ^^^^ string.quoted.double.html
+@>             ^ keyword.operator.html
+<!-- the Hub's
+@> <- comment.block.html
+@>^^^^^^^^^^^^ comment.block.html
+     offline page -->
+@> <- comment.block.html
+@>^^^^^^^^^^^^^^^^^^^ comment.block.html
+<head><title>Arcane Hub: if this is for you</title>
+@> <- keyword.operator.html
+@>^^^ entity.name.tag.html
+@>     ^^^^^ entity.name.tag.html
+@>           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ none
+@>                                          ^^^^^^ entity.name.tag.html
+<style media='screen'>
+@> <- entity.name.tag.html
+@>^^^^^^^^^^^^^^^^^^^^ entity.name.tag.html
+  body { margin: 0; color: #fff; }
+@>^^^^ meta.embedded.block.css
+@>     ^ keyword.operator.css
+@>       ^^^^^^ support.type.property-name.css
+@>               ^ constant.numeric.css
+@>                         ^^^^ constant.other.color.css
+</style>
+@> <- entity.name.tag.html
+@>^^^^^^ entity.name.tag.html
+<script type="module">
+@> <- entity.name.tag.html
+@>^^^^^^^^^^^^^^^^^^^^ entity.name.tag.html
+  const s = "</p>"; if (s) render(0x1F); // note
+@>^^^^^ storage.type.js
+@>          ^^^^^^ string.quoted.double.js
+@>                  ^^ keyword.control.js
+@>                         ^^^^^^ entity.name.function.js
+@>                                ^^^^ constant.numeric.js
+@>                                       ^^^^^^^ comment.line.double-slash.js
+  const t = `multi
+@>          ^^^^^^ string.template.js
+</script>
+@> <- entity.name.tag.html
+@>^^^^^^^ entity.name.tag.html
+<SCRIPT src="app.js"></SCRIPT></head>
+@> <- entity.name.tag.html
+@>^^^^^^^^^^^^^^^^^^^ entity.name.tag.html
+@>                   ^^^^^^^^^ entity.name.tag.html
+@>                             ^^^^^ entity.name.tag.html
+<body class="dark" data-count=3>
+@>^^^ entity.name.tag.html
+@>    ^^^^^ entity.other.attribute-name.html
+@>          ^^^^^^ string.quoted.double.html
+@>                 ^^^^ entity.other.attribute-name.html
+@>                            ^ constant.numeric.html
+<p>Don't colour for if while: prose &amp; text</p>
+@> ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ none
+@>                                             ^^ entity.name.tag.html
+<ul>
+@>^ entity.name.tag.html
+  Plain text on its own line
+@> <- none
+@>^^^^^^^^^^^^^^^^^^^^^^^^^^ none
+  <li><a href="/docs">Docs</a> and more</li>
+@> ^^ entity.name.tag.html
+@>     ^ entity.name.tag.html
+@>       ^^^^ entity.other.attribute-name.html
+@>            ^^^^^^^ string.quoted.double.html
+@>                    ^^^^ none
+@>                         ^^ entity.name.tag.html
+@>                            ^^^^^^^^^ none
+@>                                      ^^^ entity.name.tag.html
+</ul><br/>
+@>^^ entity.name.tag.html
+@>    ^^ entity.name.tag.html
+@>      ^ keyword.operator.html
+</body></html>
+@>^^^^ entity.name.tag.html
+@>      ^^^^^ entity.name.tag.html

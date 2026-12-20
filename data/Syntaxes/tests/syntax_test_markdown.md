@@ -76,3 +76,111 @@ Inline <kbd>Ctrl</kbd> &amp; done
 ---
 @@ <- meta.separator.markdown
 @@^ meta.separator.markdown
+```html
+@@ <- markup.fenced_code.block.markdown
+@@^^^^^ markup.fenced_code.block.markdown
+<p class="x">Hi, if you</p>
+@@ ^^^^^ entity.other.attribute-name.html
+@@       ^^^ string.quoted.double.html
+@@           ^^^^^^^^^^ none
+@@                      ^^ entity.name.tag.html
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```svg
+@@ <- markup.fenced_code.block.markdown
+@@^^^^ markup.fenced_code.block.markdown
+<svg id="logo"/>
+@@^^ entity.name.tag.xml
+@@   ^^ entity.other.attribute-name.xml
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```python
+@@ <- markup.fenced_code.block.markdown
+@@^^^^^^^ markup.fenced_code.block.markdown
+def build(jobs: int) -> None:  # py
+@@ <- storage.type.python
+@@^ storage.type.python
+@@  ^^^^^ entity.name.function.python
+@@              ^^^ entity.name.type.python
+@@                      ^^^^ constant.language.python
+@@                             ^^^^ comment.line.number-sign.python
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```py
+@@ <- markup.fenced_code.block.markdown
+@@^^^ markup.fenced_code.block.markdown
+import os
+@@ <- keyword.control.import.python
+@@^^^^ keyword.control.import.python
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```js
+@@ <- markup.fenced_code.block.markdown
+@@^^^ markup.fenced_code.block.markdown
+const re = /a+/g; // js
+@@ <- storage.type.js
+@@^^^ storage.type.js
+@@         ^^^^^ string.regexp.js
+@@                ^^^^^ comment.line.double-slash.js
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```javascript
+@@ <- markup.fenced_code.block.markdown
+@@^^^^^^^^^^^ markup.fenced_code.block.markdown
+let x = `open
+@@ <- storage.type.js
+@@^ storage.type.js
+@@      ^^^^^ string.template.js
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+After the fence **bold** again.
+@@ <- none
+@@^^^ none
+@@              ^^^^^^^^ markup.bold.markdown
+```css
+@@ <- markup.fenced_code.block.markdown
+@@^^^^ markup.fenced_code.block.markdown
+.card { color: #fff; }
+@@ <- entity.other.attribute-name.class.css
+@@^^^ entity.other.attribute-name.class.css
+@@      ^^^^^ support.type.property-name.css
+@@             ^^^^ constant.other.color.css
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```c
+@@ <- markup.fenced_code.block.markdown
+@@^^ markup.fenced_code.block.markdown
+return 0x1F; /* c */
+@@ <- keyword.control.c
+@@^^^^ keyword.control.c
+@@     ^^^^ constant.numeric.hex.c
+@@           ^^^^^^^ comment.block.c
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```cpp
+@@ <- markup.fenced_code.block.markdown
+@@^^^^ markup.fenced_code.block.markdown
+return nullptr; // cpp
+@@ <- keyword.control.cpp
+@@^^^^ keyword.control.cpp
+@@              ^^^^^^ comment.line.double-slash.cpp
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```c++
+@@ <- markup.fenced_code.block.markdown
+@@^^^^ markup.fenced_code.block.markdown
+return 0; // c++
+@@ <- keyword.control.cpp
+@@^^^^ keyword.control.cpp
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
