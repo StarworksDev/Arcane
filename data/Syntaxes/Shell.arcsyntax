@@ -1,0 +1,36 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Shell",
+  "scope": "source.shell",
+  "files": [".sh", ".bash", ".zsh", ".ksh", ".bashrc", ".bash_profile", ".profile", ".zshrc"],
+  "firstLine": "^#!.*\\b(?:ba|z|k|da)?sh\\b",
+  "comment": { "line": "#" },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "(?:\\b(?:then|do)|\\{|\\()\\s*(?:#.*)?$", "decrease": "^\\s*(?:fi\\b|done\\b|esac\\b|\\}|\\))" },
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [ { "match": "^\\s*(?:function\\s+)?([A-Za-z_][\\w-]*)\\s*\\(\\)", "name": 1, "kind": "function" } ],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "^#!.*$", "scope": "comment.line.shebang.shell" },
+    { "match": "(?:^|(?<=[\\s;|&(]))#.*$", "scope": "comment.line.number-sign.shell" },
+    { "begin": "\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.shell",
+      "patterns": [
+        { "match": "\\\\[\"\\\\$`]", "scope": "constant.character.escape.shell" },
+        { "match": "\\$(?:\\{[^}]*\\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@#?$!*-])", "scope": "variable.other.shell" }
+      ] },
+    { "begin": "'", "end": "'", "scope": "string.quoted.single.shell" },
+    { "match": "\\$(?:\\{[^}]*\\}|[A-Za-z_][A-Za-z0-9_]*|[0-9@#?$!*-])", "scope": "variable.other.shell" },
+    { "match": "\\$\\(\\(?|`", "scope": "punctuation.definition.substitution.shell" },
+    { "match": "<<-?\\s*['\"]?[A-Za-z_]\\w*['\"]?", "scope": "keyword.operator.heredoc.shell" },
+    { "match": "(?<![\\w.-])(?:if|then|else|elif|fi|for|while|until|do|done|case|esac|in|select|time|return|break|continue|exit)(?![\\w.-])",
+      "scope": "keyword.control.shell" },
+    { "match": "(?<![\\w.-])(?:function|local|export|readonly|declare|typeset|unset)(?![\\w.-])", "scope": "storage.type.shell" },
+    { "match": "(?<![\\w.-])(?:echo|printf|read|cd|pwd|test|set|shift|source|eval|exec|trap|alias|unalias|type|command|builtin|let|true|false|getopts|wait|kill|jobs|bg|fg|umask|ulimit|hash)(?![\\w.-])",
+      "scope": "support.function.builtin.shell" },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*(?==)", "scope": "variable.other.assignment.shell" },
+    { "match": "&&|\\|\\||;;|[|&;<>]", "scope": "keyword.operator.shell" },
+    { "match": "(?<![\\w.-])[0-9]+(?![\\w.-])", "scope": "constant.numeric.shell" }
+  ]
+}

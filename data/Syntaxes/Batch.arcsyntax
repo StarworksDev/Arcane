@@ -1,0 +1,29 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Batch",
+  "scope": "source.batch",
+  "files": [".bat", ".cmd"],
+  "comment": { "line": "REM" },
+  "brackets": [["(", ")"]],
+  "autoClose": [["\"", "\""], ["(", ")"]],
+  "indent": { "increase": "\\(\\s*$", "decrease": "^\\s*\\)" },
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [ { "match": "^\\s*:([A-Za-z_][\\w.-]*)", "name": 1, "kind": "label" } ],
+  "lineLocal": true,
+  "patterns": [
+    { "match": "(?i)^\\s*@?rem(?:\\s.*)?$", "scope": "comment.line.rem.batch" },
+    { "match": "^\\s*::.*$", "scope": "comment.line.colon.batch" },
+    { "match": "^\\s*:[A-Za-z_][\\w.-]*", "scope": "entity.name.label.batch" },
+    { "match": "%%~?[A-Za-z]|%~[A-Za-z]*[0-9]|%[0-9*]|%[A-Za-z_][^%\\s]*%|![A-Za-z_][^!\\s]*!", "scope": "variable.other.batch" },
+    { "begin": "\"", "end": "\"", "scope": "string.quoted.double.batch",
+      "patterns": [ { "match": "%%~?[A-Za-z]|%~[A-Za-z]*[0-9]|%[0-9*]|%[A-Za-z_][^%\\s]*%|![A-Za-z_][^!\\s]*!", "scope": "variable.other.batch" } ] },
+    { "match": "(?i)(?<![\\w.-])(?:if|else|for|in|do|goto|call|exit|not|exist|defined|errorlevel|equ|neq|lss|leq|gtr|geq|shift)(?![\\w.-])",
+      "scope": "keyword.control.batch" },
+    { "match": "(?i)(?<![\\w.-])(?:echo|set|setlocal|endlocal|pushd|popd|cd|chdir|start|title|cls|pause|choice|timeout|copy|del|erase|move|mkdir|md|rmdir|rd|type|ren|rename|xcopy|robocopy|where|path|color)(?![\\w.-])",
+      "scope": "support.function.builtin.batch" },
+    { "match": "@", "scope": "keyword.operator.echo-off.batch" },
+    { "match": "==|[|&<>]+", "scope": "keyword.operator.batch" },
+    { "match": "(?<![\\w.-])[0-9]+(?![\\w.-])", "scope": "constant.numeric.batch" }
+  ]
+}

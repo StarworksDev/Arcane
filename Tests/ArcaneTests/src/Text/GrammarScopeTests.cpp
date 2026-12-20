@@ -144,3 +144,22 @@ TEST_CASE("Grammar XML: loads clean, passes its scope test, claims the MSBuild f
     }
     CHECK(reg.Detect("out.unknownext", "<?xml version=\"1.0\"?>", {})->Name() == "XML");
 }
+
+TEST_CASE("Grammar Batch, PowerShell and Shell: load clean and pass their scope tests", "[text-grammar-scripts][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Batch.arcsyntax");
+    RequireNoGrammarProblems("PowerShell.arcsyntax");
+    RequireNoGrammarProblems("Shell.arcsyntax");
+    RequireScopeTest("syntax_test_batch.bat");
+    RequireScopeTest("syntax_test_powershell.ps1");
+    RequireScopeTest("syntax_test_shell.sh");
+    auto& reg = ShippedGrammars().registry;
+    REQUIRE(reg.Find("Batch") != nullptr);
+    CHECK(reg.Find("Batch")->LineLocal());
+    CHECK(reg.Detect("setup.bat", "", {})->Name() == "Batch");
+    CHECK(reg.Detect("GenerateProjects.cmd", "", {})->Name() == "Batch");
+    CHECK(reg.Detect("golden-gate.ps1", "", {})->Name() == "PowerShell");
+    CHECK(reg.Detect("verify.sh", "", {})->Name() == "Shell");
+    CHECK(reg.Detect("home/.bashrc", "", {})->Name() == "Shell");
+    CHECK(reg.Detect("run", "#!/bin/bash", {})->Name() == "Shell");
+}

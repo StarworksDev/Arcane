@@ -1,0 +1,40 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "PowerShell",
+  "scope": "source.powershell",
+  "files": [".ps1", ".psm1", ".psd1"],
+  "firstLine": "^#!.*\\bpwsh\\b",
+  "comment": { "line": "#", "block": ["<#", "#>"] },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "[{(]\\s*(?:#.*)?$", "decrease": "^\\s*[})]" },
+  "wordChars": "A-Za-z0-9_-",
+  "symbols": [ { "match": "(?i)^\\s*(?:function|filter|workflow)\\s+([A-Za-z_][\\w-]*)", "name": 1, "kind": "function" } ],
+  "lineLocal": false,
+  "patterns": [
+    { "begin": "<#", "end": "#>", "scope": "comment.block.powershell" },
+    { "match": "#.*$", "scope": "comment.line.number-sign.powershell" },
+    { "begin": "@\"(?=\\s*$)", "end": "^\"@", "scope": "string.quoted.double.heredoc.powershell",
+      "patterns": [ { "match": "\\$(?:\\{[^}]*\\}|[A-Za-z_][\\w]*(?::[A-Za-z_][\\w]*)?)", "scope": "variable.other.readwrite.powershell" } ] },
+    { "begin": "@'(?=\\s*$)", "end": "^'@", "scope": "string.quoted.single.heredoc.powershell" },
+    { "begin": "\"", "end": "\"", "escape": "`.", "scope": "string.quoted.double.powershell",
+      "patterns": [
+        { "match": "`.", "scope": "constant.character.escape.powershell" },
+        { "match": "\\$(?:\\{[^}]*\\}|[A-Za-z_][\\w]*(?::[A-Za-z_][\\w]*)?)", "scope": "variable.other.readwrite.powershell" }
+      ] },
+    { "begin": "'", "end": "'(?!')", "escape": "''", "scope": "string.quoted.single.powershell" },
+    { "match": "(?i)\\$(?:true|false|null)\\b", "scope": "constant.language.powershell" },
+    { "match": "\\$(?:\\{[^}]*\\}|(?:global|local|script|private|env|using):[A-Za-z_][\\w]*|[A-Za-z_][\\w]*|[$?^_])", "scope": "variable.other.readwrite.powershell" },
+    { "match": "(?i)(?<![\\w-])-(?:eq|ne|gt|ge|lt|le|like|notlike|match|notmatch|contains|notcontains|in|notin|replace|and|or|not|xor|band|bor|bxor|is|isnot|as|split|join|f|ceq|cne|cgt|clt|ieq|ine)\\b",
+      "scope": "keyword.operator.comparison.powershell" },
+    { "match": "(?<![\\w-])[A-Za-z]+-[A-Za-z][A-Za-z0-9]*(?![\\w-])", "scope": "support.function.cmdlet.powershell" },
+    { "match": "(?i)(?<![\\w-])(?:begin|break|catch|class|continue|data|do|dynamicparam|else|elseif|end|enum|exit|filter|finally|for|foreach|function|if|in|param|process|return|switch|throw|trap|try|until|using|while|workflow)(?![\\w-])",
+      "scope": "keyword.control.powershell" },
+    { "match": "\\[[A-Za-z_][\\w.]*(?:\\[\\])?\\]", "scope": "storage.type.powershell" },
+    { "match": "(?<![\\w-])-[A-Za-z][A-Za-z0-9]*", "scope": "variable.parameter.powershell" },
+    { "match": "(?<![\\w.])(?:0x[0-9A-Fa-f]+|[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?:[kKmMgGtTpP][bB])?(?![\\w.])",
+      "scope": "constant.numeric.powershell" },
+    { "match": "[|=+*/%!<>]|-(?=\\s)", "scope": "keyword.operator.powershell" }
+  ]
+}
