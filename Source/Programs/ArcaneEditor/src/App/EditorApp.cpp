@@ -1006,13 +1006,20 @@ namespace Arcane::Editor
             };
             text.document.clipboard = Arcane::Editor::ImGuiTextClipboard();
             text.document.syntax = m_textSyntax.get();   // TE3-30: highlighting; null would mean plain documents
-            // afterSave is NOT assigned here (D-R7): TE6-12's ComposeTextAfterSave is the
-            // only place that assigns it (TE3-30's grammar-reload step + the asset reload).
             text.resolveGuid = [this](const Arcane::Guid& g) -> std::optional<std::filesystem::path>
             {
                 const Arcane::Project* project = m_runtime ? m_runtime->CurrentProject() : nullptr;
                 return project ? project->ResolveAsset(Arcane::AssetId::FromGuid(g)) : std::nullopt;
             };
+            // TE6-12 (spec s5.4, D-R7): THE one afterSave for text documents --
+            // TE3-30's grammar reload, then the asset reload. Never assign
+            // text.document.afterSave anywhere else.
+            Arcane::Editor::ComposeTextAfterSave(
+                Arcane::Editor::TextAfterSaveLinks{ m_textSyntax.get(),
+                                                    [this] { return ExternalReloadCtx(); },
+                                                    [this](const std::filesystem::path& p) { OnTextAssetSaved(p); } },
+                m_documents, text.document);
+            m_textDocumentServices = text.document;   // OpenAsText opens with the very same services
             Arcane::Editor::RegisterTextDocumentRoutes(m_documents, std::move(text));
         }
         // Every opened document is an Inspector source until it closes

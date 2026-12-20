@@ -120,6 +120,7 @@ namespace Arcane::Editor
         case TextBannerKind::SaveEncodeError:  return { A::SaveAsUtf8, A::SaveAs, A::Dismiss };
         case TextBannerKind::ChangedOnDisk:    return { A::Reload, A::KeepMine };
         case TextBannerKind::DeletedOnDisk:    return { A::Dismiss };
+        case TextBannerKind::Locked:           return { A::EnableEditing };
         }
         return {};
     }
@@ -140,6 +141,7 @@ namespace Arcane::Editor
         case TextBannerAction::SaveAsUtf8:            return "Save as UTF-8";
         case TextBannerAction::Reload:                return "Reload";
         case TextBannerAction::KeepMine:              return "Keep mine";
+        case TextBannerAction::EnableEditing:         return "Enable editing";
         }
         return "?";
     }
@@ -324,10 +326,33 @@ namespace Arcane::Editor
         m_readOnlyReason = m_locked ? TextReadOnlyReason::Locked : m_contentReadOnly;
     }
 
+    TextBanner TextDocument::LockBanner() const
+    {
+        return TextBanner{ TextBannerKind::Locked, "'" + Name() + "' has its own editor. This view is read-only." };
+    }
+
     void TextDocument::SetReadOnlyLock(bool locked)
     {
         m_locked = locked;
         RecomputeReadOnly();
+        if (locked)
+        {
+            // A save, disk or content banner already up keeps the strip: it
+            // needs its own answer first. ApplyBannerAction hands the strip
+            // back to the lock once that banner is gone.
+            if (m_banner.kind == TextBannerKind::None)
+                m_banner = LockBanner();
+        }
+        else if (m_banner.kind == TextBannerKind::Locked)
+        {
+            m_banner = {};
+        }
+    }
+
+    bool TextDocument::EnableEditing()
+    {
+        ApplyBannerAction(TextBannerAction::EnableEditing);
+        return !LockedByDedicatedEditor();
     }
 
     void TextDocument::SyncFrom(std::string_view bytes, const FileStamp& stamp)
@@ -363,7 +388,7 @@ namespace Arcane::Editor
         }
         m_pendingSaveAs.reset();   // the banner is replaced: no button may act on a failed Save As's target
         if (what == nullptr)
-            m_banner = {};
+            m_banner = m_locked ? LockBanner() : TextBanner{};   // TE6-12: a reload under the lock keeps its banner
         else
             m_banner = TextBanner{ TextBannerKind::ReadOnlyContent,
                 "'" + Name() + "' " + what + ", so it opened read-only and keeps its bytes exactly. "
@@ -722,7 +747,13 @@ namespace Arcane::Editor
             m_pendingSaveAs.reset();
             m_banner = {};
             break;
+        case TextBannerAction::EnableEditing:
+            if (m_banner.kind == TextBannerKind::Locked)
+                SetReadOnlyLock(false);
+            break;
         }
+        if (m_locked && m_banner.kind == TextBannerKind::None)
+            m_banner = LockBanner();   // a dismissed save/disk banner hands the strip back to the lock
     }
 
     void TextDocument::GoTo(Text::Point at)
@@ -859,6 +890,7 @@ namespace Arcane::Editor
         case TextBannerKind::ReadOnlyContent:
         case TextBannerKind::ChangedOnDisk:
         case TextBannerKind::DeletedOnDisk:
+        case TextBannerKind::Locked:
             return false;
         }
         return false;
@@ -876,7 +908,7 @@ namespace Arcane::Editor
     void TextDocument::ClearDiskBanner()
     {
         if (m_banner.kind == TextBannerKind::ChangedOnDisk || m_banner.kind == TextBannerKind::DeletedOnDisk)
-            m_banner = {};
+            m_banner = m_locked ? LockBanner() : TextBanner{};   // TE6-12: the strip goes back to the lock
         m_bannerAck.reset();
     }
 

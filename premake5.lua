@@ -1671,6 +1671,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/VcsProbe.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocument.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextDocumentRoutes.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/OpenAsText.cpp",   -- TE6-12: Open as Text's flow (the [text-astext] witness drives it)
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/TextActions.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextClipboard.cpp",
         -- Inspector polish: InspectorMeta (display-name derivation, attribute

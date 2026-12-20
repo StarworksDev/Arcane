@@ -49,6 +49,7 @@
 #include "Scene/UndoGate.hpp"             // ResolveDocumentUndo (DocumentUndo)
 #include "Documents/DocumentHost.hpp"
 #include "Documents/ExternalAssetReload.hpp"   // ExternalReloadCtx (text editor spec s5.4)
+#include "TextEditor/Document/OpenAsText.hpp"   // OpenAsText / MakeOpenAsTextFlow (text editor spec s5.4)
 #include "TextEditor/View/TextSyntaxService.hpp"
 #include "Viewport/EditorCamera.hpp"
 #include "Viewport/ViewportSettings.hpp"
@@ -158,6 +159,13 @@ namespace Arcane::Editor
         // Whether that hook has fired. Read by PumpFrameEvents; a plain
         // relaxed load per frame.
         [[nodiscard]] static bool CleanExitRequested() noexcept;
+
+        // Text editor spec s5.4: open `path` as an in-editor text document,
+        // or focus its tab. A file with a dedicated editor opens locked
+        // (Enable editing). Null when the file cannot be opened as text; the
+        // reason is logged ("Open as text: ...") and lands in the Console.
+        // Called by FileOpener's ArcaneText backend (TE7-9) and TE7 wiring.
+        Arcane::Editor::EditorDocument* OpenAsText(const std::filesystem::path& path);
 
 #if !defined(ARC_BUILD_DIST)
         // ---- Remote test probes (Dist-stripped) ------------------------------
@@ -1540,6 +1548,9 @@ namespace Arcane::Editor
         // documents always die first.
         std::unique_ptr<Arcane::Editor::TextSyntaxService> m_textSyntax;
         Arcane::Editor::DocumentHost            m_documents;
+        // TE6-12: a copy of TE2-20's text-document services, composed afterSave
+        // included, so OpenAsText opens documents exactly as the routes do.
+        Arcane::Editor::TextDocumentServices    m_textDocumentServices;
         // --open-asset: frames left on which the scripted open re-requests
         // focus for its document. A brand-new window docked on its first
         // frame loses the tab selection to the seeded layout's persisted
@@ -2464,6 +2475,12 @@ namespace Arcane::Editor
         // the app -- the ONE history (null in Play, so pruning waits; undo is
         // blocked there anyway) and the Inspector's prune-on-invalidate.
         [[nodiscard]] Arcane::Editor::ExternalReloadContext ExternalReloadCtx();
+        // TE6-12: the Open as Text flow over the app's documents, history, asset
+        // caches and the very services TE2-20 registered for text documents.
+        [[nodiscard]] Arcane::Editor::OpenAsTextFlow MakeOpenAsTextFlow();
+        // After an ASSET was saved as text: invalidate its caches by kind and
+        // re-baseline PollAssetWatch so our own write is not an external edit.
+        void OnTextAssetSaved(const std::filesystem::path& saved);
         // Plan C N1: InvalidateAssetCaches' device-wide texture drop is RAISED here,
         // never run on the spot: its callers can run inside the UI phase, after this
         // frame's draw lists may already name the texture by raw pointer. MainLoop

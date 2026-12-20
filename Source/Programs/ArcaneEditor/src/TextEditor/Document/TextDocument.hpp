@@ -55,6 +55,7 @@ namespace Arcane::Editor
         SaveEncodeError,    // the document's encoding cannot hold a character (Text::EncodeError)
         ChangedOnDisk,      // a dirty document's file changed: Reload / Keep mine
         DeletedOnDisk,      // the file is gone: Save recreates it
+        Locked,             // TE6-12 (spec s5.4): a file with a dedicated editor, opened as text read-only
     };
 
     enum class TextBannerAction : std::uint8_t
@@ -62,6 +63,7 @@ namespace Arcane::Editor
         ReopenAs1252, Retry, Dismiss, SaveAs, RemoveReadOnlyAndSave, ConfirmRemoveReadOnly, OverwriteInPlace, SaveAnyway, Cancel,
         SaveAsUtf8,   // SaveEncodeError: the same file in UTF-8 (finding 2.12)
         Reload, KeepMine,   // ChangedOnDisk (TE2-17)
+        EnableEditing,      // TE6-12: lifts the dedicated-editor lock (only while the Locked banner is up)
     };
 
     struct TextBanner
@@ -190,7 +192,15 @@ namespace Arcane::Editor
         void SetFollow(bool follow) noexcept { m_follow = follow; }   // TE6's Follow toggle
         [[nodiscard]] bool Follow() const noexcept { return m_follow; }
         // TE6 (spec s5.4): Open as Text on an asset with a dedicated editor opens locked.
+        // The Locked banner ("'<name>' has its own editor. This view is read-only.",
+        // Enable editing) rises with the lock and clears with it; a save, disk or
+        // content banner already up keeps the strip until it is answered.
         void SetReadOnlyLock(bool locked);
+        // Spec s5.4: the Locked banner's button, callable directly. True when
+        // the dedicated-editor lock is gone afterwards (the content may still
+        // be read-only for its own reason: invalid UTF-8, binary).
+        bool EnableEditing();
+        [[nodiscard]] bool LockedByDedicatedEditor() const noexcept { return ReadOnlyReason() == TextReadOnlyReason::Locked; }
 
         // The document's highlight cache (TE4: brackets, marker folds, status strip); null without a syntax service.
         [[nodiscard]] Arcane::Text::HighlightCache* Highlight() noexcept { return m_highlight.get(); }
@@ -231,6 +241,7 @@ namespace Arcane::Editor
         void SyncFrom(std::string_view bytes, const FileStamp& stamp);
         void Retitle();
         void RecomputeReadOnly();
+        [[nodiscard]] TextBanner LockBanner() const;   // TE6-12: the Locked banner for this file
         void DrawBanner();
         // `as`: write in that encoding and adopt it on success (SaveAsUtf8).
         bool SaveWith(SaveMode mode, std::optional<Text::TextEncoding> as = std::nullopt);

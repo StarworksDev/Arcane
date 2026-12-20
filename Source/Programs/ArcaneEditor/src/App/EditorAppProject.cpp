@@ -48,6 +48,7 @@
 #include <Arcane/Platform/Paths.hpp>   // Arcane::Paths -- Intermediate/ and Saved/UndoCache resolve through it (settings spec s11.0)
 #include <Arcane/Plugin/PluginABI.hpp>   // Arcane::kGamePluginABIVersion (pre-teardown ABI gate)
 #include <Arcane/Assets/AssetId.hpp>    // AssetId::FromGuid (sprite-material resolver)
+#include <Arcane/Project/AssetRegistry.hpp>   // PeekId (OnTextAssetSaved)
 #include <Arcane/Project/Project.hpp>
 #include <Arcane/Sprite/SpriteAsset.hpp>   // Save/LoadSpriteAsset (MintOrReuseSpriteForTexture)
 
@@ -201,6 +202,44 @@ namespace Arcane::Editor
         if (!path)
             return nullptr;
         return m_documents.OpenPath(*path);
+    }
+
+    // ---- Open as Text (text editor spec s5.4, TE6-12) -----------------------
+
+    void EditorApp::OnTextAssetSaved(const std::filesystem::path& saved)
+    {
+        const std::optional<Arcane::Guid> g = Arcane::AssetRegistry::PeekId(saved);
+        if (!g)
+            return;
+        if (const auto* e = m_assetModel.Find(*g))
+            InvalidateAssetCaches(*g, e->kind);   // the registry-side reload of that asset (s5.4)
+        // Our own write must not bounce back from PollAssetWatch as an
+        // external edit: re-baseline under the key the watch uses
+        // (the project's resolved path, not the canonical spelling).
+        const Arcane::Project* project = m_runtime ? m_runtime->CurrentProject() : nullptr;
+        const std::optional<std::filesystem::path> resolved =
+            project ? project->ResolveAsset(Arcane::AssetId::FromGuid(*g)) : std::nullopt;
+        const std::filesystem::path watched = resolved.value_or(saved);
+        std::error_code ec;
+        const auto mtime = std::filesystem::last_write_time(watched, ec);
+        if (!ec)
+            m_materialMtimes[watched.generic_string()] = mtime;
+    }
+
+    Arcane::Editor::OpenAsTextFlow EditorApp::MakeOpenAsTextFlow()
+    {
+        return Arcane::Editor::OpenAsTextFlow{ m_documents, ExternalReloadCtx(),
+                                               [this](const std::filesystem::path& p) { OnTextAssetSaved(p); },
+                                               m_textDocumentServices, {} };
+    }
+
+    Arcane::Editor::EditorDocument* EditorApp::OpenAsText(const std::filesystem::path& path)
+    {
+        Arcane::Editor::OpenAsTextFlow flow = MakeOpenAsTextFlow();
+        Arcane::Editor::TextDocument* doc = flow.Open(path);
+        if (!doc)
+            ARC_WARN("Open as text: {}", flow.lastError);
+        return doc;
     }
 
     Arcane::Editor::RouteFacts EditorApp::MakeRouteFacts()
