@@ -1,0 +1,41 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "XML",
+  "scope": "text.xml",
+  "files": [".xml", ".xsd", ".xsl", ".xslt", ".svg", ".plist", ".vcxproj", ".props", ".targets", ".filters",
+            ".slnx", ".natvis", ".manifest", ".resx", ".xaml", ".config"],
+  "firstLine": "^\\s*<\\?xml\\b",
+  "comment": { "block": ["<!--", "-->"] },
+  "brackets": [["<", ">"]],
+  "autoClose": [["\"", "\""], ["'", "'"], ["<", ">"]],
+  "indent": { "increase": "<[A-Za-z_][^/>]*(?<!/)>\\s*$", "decrease": "^\\s*</" },
+  "wordChars": "A-Za-z0-9_:.-",
+  "symbols": [ { "match": "<([A-Za-z_][\\w:.-]*)[^>]*\\bid\\s*=", "name": 1, "kind": "element" } ],
+  "lineLocal": false,
+  "patterns": [
+    { "begin": "<!--", "end": "-->", "scope": "comment.block.xml" },
+    { "begin": "<!\\[CDATA\\[", "end": "\\]\\]>", "scope": "string.unquoted.cdata.xml" },
+    { "begin": "<\\?", "end": "\\?>", "scope": "meta.tag.preprocessor.xml",
+      "patterns": [
+        { "match": "(?<=<\\?)[A-Za-z_][\\w:.-]*", "scope": "entity.name.tag.xml" },
+        { "match": "[A-Za-z_][\\w:.-]*(?=\\s*=)", "scope": "entity.other.attribute-name.xml" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.xml" },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.xml" }
+      ] },
+    { "begin": "<!(?=[A-Za-z])", "end": ">", "scope": "meta.tag.sgml.xml",
+      "patterns": [ { "begin": "\"", "end": "\"", "scope": "string.quoted.double.xml" } ] },
+    { "begin": "</?(?=[A-Za-z_:])", "end": "/?>", "scope": "punctuation.definition.tag.xml", "contentScope": "meta.tag.xml",
+      "patterns": [
+        { "match": "(?<=<)[A-Za-z_:][\\w:.-]*", "scope": "entity.name.tag.xml" },
+        { "match": "(?<=</)[A-Za-z_:][\\w:.-]*", "scope": "entity.name.tag.xml" },
+        { "match": "[A-Za-z_:][\\w:.-]*(?=\\s*=)", "scope": "entity.other.attribute-name.xml" },
+        { "match": "=", "scope": "punctuation.separator.key-value.xml" },
+        { "begin": "\"", "end": "\"", "scope": "string.quoted.double.xml",
+          "patterns": [ { "match": "&(?:[A-Za-z_][\\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);", "scope": "constant.character.entity.xml" } ] },
+        { "begin": "'", "end": "'", "scope": "string.quoted.single.xml",
+          "patterns": [ { "match": "&(?:[A-Za-z_][\\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);", "scope": "constant.character.entity.xml" } ] }
+      ] },
+    { "match": "&(?:[A-Za-z_][\\w.-]*|#[0-9]+|#x[0-9A-Fa-f]+);", "scope": "constant.character.entity.xml" }
+  ]
+}

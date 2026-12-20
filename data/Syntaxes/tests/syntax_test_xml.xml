@@ -1,0 +1,32 @@
+#! arcsyntax-test grammar="XML" marker="##"
+<?xml version="1.0" encoding="utf-8"?>
+## <- meta.tag.preprocessor.xml
+##^^^ entity.name.tag.xml
+##    ^^^^^^^ entity.other.attribute-name.xml
+##            ^^^^^ string.quoted.double.xml
+<Project Sdk="Arcane" ToolsVersion='17'>
+## <- punctuation.definition.tag.xml
+##^^^^^^ entity.name.tag.xml
+##       ^^^ entity.other.attribute-name.xml
+##          ^ punctuation.separator.key-value.xml
+##           ^^^^^^^^ string.quoted.double.xml
+##                                 ^^^^ string.quoted.single.xml
+##                                     ^ punctuation.definition.tag.xml
+  <!-- a comment
+##^^^^^^^^^^^^^^ comment.block.xml
+       still comment -->
+## <- comment.block.xml
+##                    ^^ comment.block.xml
+  <Item Include="a &amp; b"/>
+##^ punctuation.definition.tag.xml
+## ^^^^ entity.name.tag.xml
+##                 ^^^^^ constant.character.entity.xml
+##                         ^^ punctuation.definition.tag.xml
+  text &lt; more
+##^^^^ none
+##     ^^^^ constant.character.entity.xml
+  <![CDATA[ <raw> ]]>
+##^^^^^^^^^^^^^^^^^^^ string.unquoted.cdata.xml
+</Project>
+## <- punctuation.definition.tag.xml
+##^^^^^^^ entity.name.tag.xml

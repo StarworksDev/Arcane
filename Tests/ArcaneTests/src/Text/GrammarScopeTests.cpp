@@ -131,3 +131,16 @@ TEST_CASE("Grammar TOML and YAML: load clean and pass their scope tests", "[text
     }
     CHECK(scratch.LimitHits() == 0u);
 }
+
+TEST_CASE("Grammar XML: loads clean, passes its scope test, claims the MSBuild family", "[text-grammar-xml][text-syntax-data]")
+{
+    RequireNoGrammarProblems("XML.arcsyntax");
+    RequireScopeTest("syntax_test_xml.xml");
+    auto& reg = ShippedGrammars().registry;
+    for (const char* f : { "a.xml", "b.vcxproj", "c.slnx", "d.svg", "e.natvis" })
+    {
+        INFO(f);
+        CHECK(reg.Detect(f, "", {})->Name() == "XML");
+    }
+    CHECK(reg.Detect("out.unknownext", "<?xml version=\"1.0\"?>", {})->Name() == "XML");
+}
