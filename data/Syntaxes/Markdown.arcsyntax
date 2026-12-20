@@ -23,6 +23,7 @@
     { "begin": "^\\s*```\\s*css\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.css", "embed": "CSS" },
     { "begin": "^\\s*```\\s*c\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.c", "embed": "C" },
     { "begin": "^\\s*```\\s*(?:cpp|c\\+\\+)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.cpp", "embed": "C++" },
+    { "begin": "^\\s*```\\s*(?:rust|rs)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.rust", "embed": "Rust" },
     { "begin": "^\\s*```\\s*(?:yaml|yml)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.yaml", "embed": "YAML" },
     { "begin": "^\\s*```\\s*toml\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.toml", "embed": "TOML" },
     { "begin": "^\\s*```\\s*(?:ini|cfg)\\s*$", "end": "^\\s*```\\s*$", "scope": "markup.fenced_code.block.markdown", "contentScope": "meta.embedded.block.ini", "embed": "INI" },

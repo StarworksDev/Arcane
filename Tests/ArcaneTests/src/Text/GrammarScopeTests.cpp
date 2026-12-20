@@ -186,7 +186,7 @@ TEST_CASE("Shipped grammars: every v1 language loads with no Problems rows", "[t
     // languages the engine repo itself uses (Python, ...).
     const std::vector<std::string> shipped{ "Arcane Log", "Batch", "C", "C++", "CSS", "HLSL", "HTML", "INI",
                                             "JSON", "JavaScript", "Lua", "Markdown", "Plain Text", "PowerShell",
-                                            "Python", "Shell", "TOML", "TypeScript", "XML", "YAML" };
+                                            "Python", "Rust", "Shell", "TOML", "TypeScript", "XML", "YAML" };
     auto& set = ShippedGrammars();
     CHECK(set.registry.Names() == shipped);
     CHECK(set.registry.Names().size() == shipped.size());
@@ -212,7 +212,7 @@ TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra AS
         { "Arcane Log", "" }, { "Batch", "" }, { "C", "" }, { "C++", "" }, { "CSS", "-" }, { "HLSL", "" },
         { "HTML", "-" }, { "INI", "-." },   // INI: iskeyword+=45,46
         { "JSON", "" }, { "JavaScript", "$" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
-        { "PowerShell", "-" }, { "Python", "" }, { "Shell", "" }, { "TOML", "-" }, { "TypeScript", "$" },
+        { "PowerShell", "-" }, { "Python", "" }, { "Rust", "" }, { "Shell", "" }, { "TOML", "-" }, { "TypeScript", "$" },
         { "XML", "-.:" }, { "YAML", "-" } };
     auto& reg = ShippedGrammars().registry;
     for (const std::string& name : reg.Names())
@@ -370,4 +370,24 @@ TEST_CASE("Grammar TypeScript: loads clean, passes its scope test, claims .ts/.m
     CHECK(reg.Detect("app.js", "", {})->Name() == "JavaScript");
     REQUIRE(reg.Find("TypeScript") != nullptr);
     CHECK(reg.Find("TypeScript")->Rules().Desc().notice.find("lite-xl data/plugins/language_js.lua (MIT License") != std::string::npos);
+}
+
+TEST_CASE("Grammar Rust: loads clean, passes its scope test, claims .rs", "[text-grammar-rust][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Rust.arcsyntax");
+    RequireScopeTest("syntax_test_rust.rs");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("ArcaneHub/src/main.rs", "", {})->Name() == "Rust");
+    CHECK(reg.Detect("Cargo.toml", "", {})->Name() == "TOML");
+    REQUIRE(reg.Find("Rust") != nullptr);
+    CHECK(reg.Find("Rust")->Rules().Desc().notice.empty());   // original work, nothing ported
+
+    // Block comments nest (to COMMENT_DEPTH levels): the first */ closes only the inner comment.
+    Arcane::Text::StateTable states;
+    Arcane::Text::MatchScratch scratch{ Arcane::Text::RegexLimits{} };
+    Arcane::Text::Tokenizer t(*reg.Find("Rust"), states, scratch);
+    const Arcane::Text::LineTokens open = t.TokenizeLine("/* a /* b /* c */ */", Arcane::Text::StateTable::kRoot);
+    CHECK(open.endState != Arcane::Text::StateTable::kRoot);   // one level is still open
+    const Arcane::Text::LineTokens close = t.TokenizeLine("*/ fn", open.endState);
+    CHECK(close.endState == Arcane::Text::StateTable::kRoot);
 }

@@ -1,0 +1,105 @@
+{
+  "format": "arcsyntax",
+  "version": 1,
+  "name": "Rust",
+  "scope": "source.rust",
+  "files": [".rs"],
+  "comment": { "line": "//", "block": ["/*", "*/"] },
+  "brackets": [["(", ")"], ["[", "]"], ["{", "}"]],
+  "autoClose": [["\"", "\""], ["(", ")"], ["[", "]"], ["{", "}"]],
+  "indent": { "increase": "[\\[{(]\\s*(?://.*)?$", "decrease": "^\\s*[\\]})]" },
+  "wordChars": "A-Za-z0-9_",
+  "symbols": [{ "match": "^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:const\\s+)?(?:async\\s+)?(?:unsafe\\s+)?(?:extern\\s+\"[^\"]*\"\\s+)?fn\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "function" }, { "match": "^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?(?:struct|enum|trait|union|type)\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "type" }, { "match": "^\\s*(?:pub(?:\\([^)]*\\))?\\s+)?mod\\s+([A-Za-z_]\\w*)", "name": 1, "kind": "module" }, { "match": "^\\s*macro_rules!\\s*([A-Za-z_]\\w*)", "name": 1, "kind": "macro" }],
+  "lineLocal": false,
+  "patterns": [
+    { "match": "//[/!].*$", "scope": "comment.line.documentation.rust" },
+    { "match": "//.*$", "scope": "comment.line.double-slash.rust" },
+    { "begin": "/\\*[*!](?!/)", "end": "\\*/", "scope": "comment.block.documentation.rust",
+      "patterns": [
+        { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+          "patterns": [
+            { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+              "patterns": [
+                { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+                  "patterns": [
+                    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+                      "patterns": [
+                        { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust" }
+                      ] }
+                  ] }
+              ] }
+          ] }
+      ] },
+    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+      "patterns": [
+        { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+          "patterns": [
+            { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+              "patterns": [
+                { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+                  "patterns": [
+                    { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust",
+                      "patterns": [
+                        { "begin": "/\\*", "end": "\\*/", "scope": "comment.block.rust" }
+                      ] }
+                  ] }
+              ] }
+          ] }
+      ] },
+    { "begin": "\\b[bc]?r\"", "end": "\"", "scope": "string.quoted.other.raw.rust" },
+    { "begin": "\\b[bc]?r#\"", "end": "\"#", "scope": "string.quoted.other.raw.rust" },
+    { "begin": "\\b[bc]?r##\"", "end": "\"##", "scope": "string.quoted.other.raw.rust" },
+    { "begin": "\\b[bc]?r###\"", "end": "\"###", "scope": "string.quoted.other.raw.rust" },
+    { "match": "\\br#[A-Za-z_][A-Za-z0-9_]*" },
+    { "begin": "#!?\\[", "end": "\\]", "scope": "meta.attribute.rust",
+      "patterns": [
+        { "begin": "[bc]?\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.rust",
+          "patterns": [
+            { "match": "\\\\(?:[nrt0\\\\'\"]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f_]{1,6}\\})", "scope": "constant.character.escape.rust" }
+          ] },
+        { "begin": "\\[", "end": "\\]" }
+      ] },
+    { "begin": "(?:\\b[bc])?\"", "end": "\"", "escape": "\\\\.", "scope": "string.quoted.double.rust",
+      "patterns": [
+        { "match": "\\\\(?:[nrt0\\\\'\"]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f_]{1,6}\\})", "scope": "constant.character.escape.rust" }
+      ] },
+    { "match": "(?<![A-Za-z0-9_])b?'(?:[^\\\\']|\\\\(?:[nrt0\\\\'\"]|x[0-9A-Fa-f]{2}|u\\{[0-9A-Fa-f_]{1,6}\\}))'", "scope": "string.quoted.single.rust" },
+    { "match": "'[A-Za-z_][A-Za-z0-9_]*(?!')", "scope": "storage.modifier.lifetime.rust" },
+    { "match": "\\b0x[0-9A-Fa-f_]+(?:[iu](?:8|16|32|64|128|size))?\\b", "scope": "constant.numeric.rust" },
+    { "match": "\\b0o[0-7_]+(?:[iu](?:8|16|32|64|128|size))?\\b", "scope": "constant.numeric.rust" },
+    { "match": "\\b0b[01_]+(?:[iu](?:8|16|32|64|128|size))?\\b", "scope": "constant.numeric.rust" },
+    { "match": "\\b\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?[\\d_]+)?(?:(?:[iu](?:8|16|32|64|128|size))|f32|f64)?\\b", "scope": "constant.numeric.rust" },
+    { "match": "\\b[A-Za-z_][A-Za-z0-9_]*!(?!=)", "scope": "entity.name.function.macro.rust" },
+    { "match": "\\b(fn)(\\s+)([A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": "storage.type.rust", "3": "entity.name.function.rust" } },
+    { "match": "\\b(struct|enum|trait|type|union)(\\s+)([A-Za-z_][A-Za-z0-9_]*)", "captures": { "1": "storage.type.rust", "3": "entity.name.type.rust" } },
+    { "match": "[-+*/%=!<>&|^~?@]", "scope": "keyword.operator.rust" },
+    { "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\(|::<)", "scope": "entity.name.function.rust", "keywords": {
+        "keyword.control.rust": ["break", "continue", "else", "for", "if", "in", "loop", "match", "return", "while", "await", "yield"],
+        "keyword.other.rust": ["as", "use", "mod", "impl", "where"],
+        "storage.type.rust": ["fn", "struct", "enum", "trait", "type", "union", "let", "const", "static"],
+        "storage.modifier.rust": ["pub", "mut", "ref", "move", "async", "unsafe", "dyn", "extern"],
+        "variable.language.rust": ["self", "super", "crate", "Self"],
+        "constant.language.rust": ["true", "false"],
+        "support.type.primitive.rust": ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"]
+      } },
+    { "match": "\\b[A-Z][A-Z0-9_]+\\b", "scope": "constant.other.rust" },
+    { "match": "\\b[A-Z][A-Za-z0-9_]*\\b", "scope": "entity.name.type.rust", "keywords": {
+        "keyword.control.rust": ["break", "continue", "else", "for", "if", "in", "loop", "match", "return", "while", "await", "yield"],
+        "keyword.other.rust": ["as", "use", "mod", "impl", "where"],
+        "storage.type.rust": ["fn", "struct", "enum", "trait", "type", "union", "let", "const", "static"],
+        "storage.modifier.rust": ["pub", "mut", "ref", "move", "async", "unsafe", "dyn", "extern"],
+        "variable.language.rust": ["self", "super", "crate", "Self"],
+        "constant.language.rust": ["true", "false"],
+        "support.type.primitive.rust": ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"]
+      } },
+    { "match": "[A-Za-z_][A-Za-z0-9_]*", "keywords": {
+        "keyword.control.rust": ["break", "continue", "else", "for", "if", "in", "loop", "match", "return", "while", "await", "yield"],
+        "keyword.other.rust": ["as", "use", "mod", "impl", "where"],
+        "storage.type.rust": ["fn", "struct", "enum", "trait", "type", "union", "let", "const", "static"],
+        "storage.modifier.rust": ["pub", "mut", "ref", "move", "async", "unsafe", "dyn", "extern"],
+        "variable.language.rust": ["self", "super", "crate", "Self"],
+        "constant.language.rust": ["true", "false"],
+        "support.type.primitive.rust": ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"]
+      } }
+  ]
+}

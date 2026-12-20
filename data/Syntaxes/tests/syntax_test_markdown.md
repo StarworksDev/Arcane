@@ -205,3 +205,23 @@ interface Hub { name: string }
 ```
 @@ <- markup.fenced_code.block.markdown
 @@^ markup.fenced_code.block.markdown
+```rust
+@@ <- markup.fenced_code.block.markdown
+@@^^^^^ markup.fenced_code.block.markdown
+fn main() { println!("hi"); }
+@@ <- storage.type.rust
+@@ ^^^^ entity.name.function.rust
+@@          ^^^^^^^^ entity.name.function.macro.rust
+@@                   ^^^^ string.quoted.double.rust
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
+```rs
+@@ <- markup.fenced_code.block.markdown
+@@^^^ markup.fenced_code.block.markdown
+/* open
+@@ <- comment.block.rust
+@@^^^^^ comment.block.rust
+```
+@@ <- markup.fenced_code.block.markdown
+@@^ markup.fenced_code.block.markdown
