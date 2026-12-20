@@ -163,3 +163,88 @@ TEST_CASE("Grammar Batch, PowerShell and Shell: load clean and pass their scope 
     CHECK(reg.Detect("home/.bashrc", "", {})->Name() == "Shell");
     CHECK(reg.Detect("run", "#!/bin/bash", {})->Name() == "Shell");
 }
+
+TEST_CASE("Grammar Markdown: loads clean, passes its scope test (with embedded JSON and Lua), resolves every embed", "[text-grammar-markdown][text-syntax-data]")
+{
+    RequireNoGrammarProblems("Markdown.arcsyntax");
+    RequireScopeTest("syntax_test_markdown.md");
+    auto& reg = ShippedGrammars().registry;
+    CHECK(reg.Detect("README.md", "", {})->Name() == "Markdown");
+    const auto md = reg.Find("Markdown");
+    REQUIRE(md != nullptr);
+    for (std::size_t i = 0; i < md->Embeds().size(); ++i)
+    {
+        INFO(md->Rules().EmbedNames()[i]);
+        CHECK(md->Embeds()[i] != nullptr);   // every fence language is a shipped grammar
+    }
+    CHECK(md->Rules().Desc().notice.find("lite-xl") != std::string::npos);
+}
+
+TEST_CASE("Shipped grammars: the thirteen v1 languages load with no Problems rows", "[text-syntax-data]")
+{
+    auto& set = ShippedGrammars();
+    CHECK(set.registry.Names() == std::vector<std::string>{ "Arcane Log", "Batch", "HLSL", "INI", "JSON", "Lua", "Markdown",
+                                                            "Plain Text", "PowerShell", "Shell", "TOML", "XML", "YAML" });
+    for (const auto& [key, rows] : set.problems)
+        for (const auto& row : rows)
+        {
+            INFO(key + " " + row.rulePath + ": " + row.message);
+            CHECK(false);
+        }
+}
+
+TEST_CASE("Shipped grammars: wordChars is a plain ASCII class body; its extra ASCII is what vim's iskeyword adds", "[text-syntax-data]")
+{
+    // Plan rev 2 D-R12 / finding 4.2. Every consumer embeds or parses wordChars as a regex character-class BODY:
+    // TE3-8 compiles "[" + wordChars + "]"; TE4-4's whole-word search compiles "(?:[" + wordChars + "]|[\p{L}\p{N}])"
+    // (rev-2 4.2 / S4: valid whenever "[" + wordChars + "]" is, a leading or trailing '-' included);
+    // TE4 (WordChars) and TE5 (VimCharClass) parse it into an ASCII bitset; the vim oracle (TE5a-7, O-4) sets
+    // iskeyword=@,48-57,_,192-255 plus the grammar's extra ASCII word characters. So a shipped wordChars is
+    // printable ASCII with no escape, no nested class and no negation; a '-' is either a range between two
+    // alphanumerics or the last character (a literal); it covers A-Za-z0-9_; and its extra ASCII -- the
+    // characters beyond letters, digits and '_' -- is exactly the iskeyword addition below.
+    const std::map<std::string, std::string> extraAscii{
+        { "Arcane Log", "" }, { "Batch", "" }, { "HLSL", "" }, { "INI", "-." },   // INI: iskeyword+=45,46
+        { "JSON", "" }, { "Lua", "" }, { "Markdown", "" }, { "Plain Text", "" },
+        { "PowerShell", "-" }, { "Shell", "" }, { "TOML", "-" }, { "XML", "-.:" }, { "YAML", "-" } };
+    auto& reg = ShippedGrammars().registry;
+    for (const std::string& name : reg.Names())
+    {
+        INFO(name);
+        REQUIRE(extraAscii.contains(name));
+        const std::string& w = reg.Find(name)->Rules().Desc().wordChars;
+        REQUIRE_FALSE(w.empty());
+        CHECK(w.front() != '^');
+        std::bitset<128> ascii;
+        for (std::size_t i = 0; i < w.size(); ++i)
+        {
+            const auto c = static_cast<unsigned char>(w[i]);
+            REQUIRE(c >= 0x20u);
+            REQUIRE(c < 0x7Fu);
+            CHECK(c != '\\');
+            CHECK(c != '[');
+            CHECK(c != ']');
+            if (c == '-' && i > 0 && i + 1 < w.size())   // a range: both ends alphanumeric, in order
+            {
+                const auto lo = static_cast<unsigned char>(w[i - 1]);
+                const auto hi = static_cast<unsigned char>(w[i + 1]);
+                REQUIRE(std::isalnum(lo));
+                REQUIRE(std::isalnum(hi));
+                REQUIRE(lo <= hi);
+                for (unsigned v = lo; v <= hi; ++v) ascii.set(v);
+                ++i;
+                continue;
+            }
+            ascii.set(c);
+        }
+        for (unsigned v = 0; v < 128; ++v)
+            if (std::isalnum(static_cast<int>(v)) || v == '_') CHECK(ascii.test(v));   // the @,48-57,_ base
+        std::string extra;
+        for (unsigned v = 0; v < 128; ++v)
+            if (ascii.test(v) && !std::isalnum(static_cast<int>(v)) && v != '_') extra += static_cast<char>(v);
+        CHECK(extra == extraAscii.at(name));
+        // Both embeddings compile: TE3-8's class and TE4-4's TextSearch::WordClass form (rev-2 S4).
+        CHECK(Arcane::Text::Regex::Compile("[" + w + "]").has_value());
+        CHECK(Arcane::Text::Regex::Compile("(?:[" + w + "]|[\\p{L}\\p{N}])").has_value());
+    }
+}
