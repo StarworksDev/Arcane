@@ -70,6 +70,7 @@ namespace Arcane::Editor
         void Draw(const char* strId, const ImVec2& size, bool readOnly);
 
         void SetRowColorRuns(RowColorRunsFn fn) { m_rowRuns = std::move(fn); }
+        [[nodiscard]] const RowColorRunsFn& RowColorRuns() const noexcept { return m_rowRuns; }   // tests: ask for a row's colours without a frame
         // Null restores the default (DefaultEditContext).
         void SetEditContextProvider(EditContextProvider provider) { m_contextProvider = std::move(provider); }
         void Focus() { m_wantFocus = true; }
