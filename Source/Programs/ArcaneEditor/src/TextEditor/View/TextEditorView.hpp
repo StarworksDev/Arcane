@@ -13,9 +13,12 @@
 #include "TextEditor/View/TextLayout.hpp"
 #include "TextEditor/View/TextMouse.hpp"
 #include "TextEditor/View/TextModel.hpp"
+#include "TextEditor/View/TextViewOverlay.hpp"
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -82,6 +85,36 @@ namespace Arcane::Editor
         void SetZoom(float zoom);
         [[nodiscard]] const TextViewFacts& Facts() const noexcept { return m_facts; }
         [[nodiscard]] TextModel& Model() noexcept { return *m_model; }
+        [[nodiscard]] const TextModel& Model() const noexcept { return *m_model; }
+
+        void AddOverlay(ITextViewOverlay* overlay);       // not owned; called in registration order
+        void RemoveOverlay(ITextViewOverlay* overlay);
+        [[nodiscard]] const Text::GutterColumns& Gutter() const noexcept { return m_gutter; }
+
+        // TE4 forwarding accessors (TE2's TextModel and TextViewFacts underneath).
+        [[nodiscard]] Text::TextBuffer& Buffer() noexcept { return Model().buffer; }
+        [[nodiscard]] const Text::TextBuffer& Buffer() const noexcept { return Model().buffer; }
+        [[nodiscard]] Text::SelectionSet& Selections() noexcept { return Model().selections; }
+        [[nodiscard]] const Text::SelectionSet& Selections() const noexcept { return Model().selections; }
+        [[nodiscard]] Text::DisplayMap& Display() noexcept { return Model().display; }
+        [[nodiscard]] const Text::DisplayMap& Display() const noexcept { return Model().display; }
+        // Display rows (TE2's Facts().firstVisibleRow is a BUFFER row). A pending
+        // SetFirstVisibleDisplayRow reads back until the next Draw applies it.
+        [[nodiscard]] std::uint32_t FirstVisibleDisplayRow() const noexcept { return m_pendingTopRow ? *m_pendingTopRow : m_firstDisplayRow; }
+        [[nodiscard]] std::uint32_t LastVisibleDisplayRow() const noexcept
+        {
+            return FirstVisibleDisplayRow() + std::max<std::uint32_t>(Facts().visibleRows, 1) - 1;
+        }
+        [[nodiscard]] std::uint32_t VisibleRowCount() const noexcept { return Facts().visibleRows; }
+        // Scrolls so `displayRow` is the top row; applied at the next Draw, clamped to [0, DisplayRowCount()-1].
+        void SetFirstVisibleDisplayRow(std::uint32_t displayRow) noexcept { m_pendingTopRow = displayRow; }
+        [[nodiscard]] float LineHeight() const noexcept { return Facts().lineHeight; }
+        [[nodiscard]] std::int32_t PageRows() const noexcept { return static_cast<std::int32_t>(std::max<std::uint32_t>(Facts().visibleRows, 2) - 1); }
+        [[nodiscard]] bool Focused() const noexcept { return KeyboardActive(); }
+        void ScrollToRow(std::uint32_t bufferRow, bool center) { RevealOffset(Model().buffer.Text().LineStart(bufferRow), center); }
+        void EnsureCursorVisible() { RevealOffset(Model().selections.Primary().head, false); }
+        void ZoomBy(int steps) { SetZoom(Zoom() * std::pow(1.1f, static_cast<float>(steps))); }   // one Ctrl+wheel notch per step
+        void ResetZoom() { SetZoom(1.0f); }
 
     private:
         struct Geometry
@@ -114,6 +147,10 @@ namespace Arcane::Editor
         [[nodiscard]] ImVec2 ScreenPosOf(const Geometry& g, Text::ByteOffset offset);
 
         TextModel*      m_model;
+        std::vector<ITextViewOverlay*> m_overlays;
+        Text::GutterColumns m_gutter{};
+        std::uint32_t m_firstDisplayRow = 0;
+        std::optional<std::uint32_t> m_pendingTopRow;
         LineLayoutCache m_layouts;
         RowColorRunsFn  m_rowRuns;
         EditContextProvider m_contextProvider;

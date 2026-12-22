@@ -19,10 +19,13 @@
 #include "TextEditor/Document/TextChangeClassifier.hpp"
 #include "TextEditor/Document/TextFileIO.hpp"
 #include "TextEditor/TextActions.hpp"
+#include "TextEditor/TextSettings.hpp"
+#include "TextEditor/View/TextAreaOverlays.hpp"
 #include "TextEditor/View/TextClipboard.hpp"
 #include "TextEditor/View/TextEditorView.hpp"
 #include "TextEditor/View/TextModel.hpp"
 
+#include <Arcane/Config/Settings.hpp>
 #include <Arcane/Guid.hpp>
 
 #include <cstdint>
@@ -320,6 +323,9 @@ namespace Arcane::Editor
         std::string                       m_canonicalUtf8;
         std::unique_ptr<TextModel>        m_model;            // created once by Open; never replaced
         std::unique_ptr<TextEditorView>   m_view;
+        // TE4-9: the text area's extras. Declared after m_model and m_view; attached in InitAfterLoad.
+        // TE4-18 switches the indent width to the document's own indentation.
+        TextAreaOverlay m_areaOverlay{ [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); } };
         Text::TextEncoding                m_encoding = Text::TextEncoding::Utf8;
         std::optional<Text::TextEncoding> m_forcedEncoding;   // the Reopen with Encoding choice
         TextReadOnlyReason                m_contentReadOnly = TextReadOnlyReason::None;

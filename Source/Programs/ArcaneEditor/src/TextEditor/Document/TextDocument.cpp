@@ -221,6 +221,7 @@ namespace Arcane::Editor
         // D-R2: later tasks append the buffer- and view-bound construction here
         // (TE3-30 InitHighlight, TE4-11/14/15/17/18/22, TE6), in task order.
         InitHighlight();
+        View().AddOverlay(&m_areaOverlay);   // TE4-9
     }
 
     // ---- syntax highlighting (TE3-30) ----------------------------------------

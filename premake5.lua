@@ -1666,6 +1666,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextModel.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextLayout.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextEditorView.cpp",
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextAreaOverlays.cpp",   -- TE4-9: the text-area overlays (current line, rulers, guides, whitespace, search backgrounds); TextDocument.cpp owns one
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextMouse.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSniff.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/VcsProbe.cpp",
