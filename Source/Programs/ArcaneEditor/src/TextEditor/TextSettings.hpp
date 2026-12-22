@@ -50,6 +50,17 @@ namespace Arcane::Editor
         ARC_REFLECT_ENUM_VALUE(TextLineNumbers, Hybrid)
     ARC_END_REFLECT_ENUM()
 
+    // editor.text.renderWhitespace (TE4-3, spec s5.1). Ordinals are the cvar's
+    // values: append only. Mirrors Text::WhitespaceMode (TE4-9) by ordinal.
+    enum class RenderWhitespace : std::uint8_t { None = 0, Boundary = 1, Selection = 2, All = 3 };
+
+    ARC_REFLECT_ENUM(RenderWhitespace)
+        ARC_REFLECT_ENUM_VALUE(RenderWhitespace, None)
+        ARC_REFLECT_ENUM_VALUE(RenderWhitespace, Boundary)
+        ARC_REFLECT_ENUM_VALUE(RenderWhitespace, Selection)
+        ARC_REFLECT_ENUM_VALUE(RenderWhitespace, All)
+    ARC_END_REFLECT_ENUM()
+
     struct TextSettings
     {
         std::uint32_t undoGroupMs = 300;   // typing within this window joins the previous undo step
@@ -87,6 +98,13 @@ namespace Arcane::Editor
         // SearchLimitsFromSettings, TE4-11, maps it). PROVISIONAL 1 MiB: reasoned, not measured -- the
         // Release 400 MB / 16 ms measurement is TE6-19/20.
         std::uint32_t searchCountSliceBytes  = static_cast<std::uint32_t>(Text::kDefaultCountSliceBytes);   // 1 MiB
+        // ---- TE4 (spec s5.1, s4.2, s8) ----
+        std::string      rulers               = "";                         // "80, 120": a vertical ruler per column
+        RenderWhitespace renderWhitespace     = RenderWhitespace::Selection;
+        bool             indentGuides         = true;
+        std::uint32_t    multilineSearchMaxMB = 64;                         // spec s4.2 (u32: CANON A12)
+        bool             detectIndentation    = true;                       // a file's own indentation wins (TE4-18)
+        bool             autoClosePairs       = true;                       // the grammar's autoClose pairs (TE4-22)
     };
 
     // editor.text.* -> the syntax engine's plain limits (MB -> bytes, ms -> us).

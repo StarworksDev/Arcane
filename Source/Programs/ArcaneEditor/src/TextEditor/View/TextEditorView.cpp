@@ -110,6 +110,14 @@ namespace Arcane::Editor
         m_maxLineWidth = 0.0f;
     }
 
+    void TextEditorView::AddOverlay(ITextViewOverlay* overlay)
+    {
+        if (overlay && std::find(m_overlays.begin(), m_overlays.end(), overlay) == m_overlays.end())
+            m_overlays.push_back(overlay);
+    }
+
+    void TextEditorView::RemoveOverlay(ITextViewOverlay* overlay) { std::erase(m_overlays, overlay); }
+
     void TextEditorView::SetZoom(float zoom)
     {
         m_zoom = std::clamp(zoom, kZoomMin, kZoomMax);
@@ -179,9 +187,21 @@ namespace Arcane::Editor
             m_model->SyncDisplay();
             m_layouts.Sync(m_model->buffer, m_glyphGeneration, g.tab);
             const std::uint32_t displayRows = m_model->display.DisplayRowCount();
-            g.gutterW = GutterWidth(m_model->buffer.Text().LineCount(), glyphs.DigitAdvance(), settings.lineNumbers);
+            // TE4-9: TE2's numbers width, with a marker column and a fold column around it.
+            m_gutter = Text::ComputeGutterColumns(
+                GutterWidth(m_model->buffer.Text().LineCount(), glyphs.DigitAdvance(), settings.lineNumbers), g.lineH);
+            g.gutterW = m_gutter.total;
+            if (m_pendingTopRow)
+            {
+                // Applied to THIS frame's scroll (SetScrollY would only land next frame).
+                const std::uint32_t top = std::min<std::uint32_t>(*m_pendingTopRow, displayRows > 0 ? displayRows - 1 : 0u);
+                // +0.5 px keeps floor(scrollY / lineH) == top against float rounding; ImFont::RenderText truncates positions.
+                window->Scroll.y = static_cast<float>(top) * g.lineH + 0.5f;
+                m_pendingTopRow.reset();
+            }
             g.textOrigin = ImVec2(inner.Min.x + g.gutterW - ImGui::GetScrollX(), inner.Min.y - ImGui::GetScrollY());
             g.rows = VisibleDisplayRows(ImGui::GetScrollY(), inner.GetHeight(), g.lineH, displayRows);
+            m_firstDisplayRow = g.rows.last > g.rows.first ? g.rows.first : 0u;
             return displayRows;
         };
         syncRows();
@@ -237,6 +257,8 @@ namespace Arcane::Editor
         ImGui::Dummy(ImVec2(g.gutterW + std::max(m_maxLineWidth, widthGuess) + glyphs.SpaceAdvance() * 4.0f,
                             static_cast<float>(displayRows) * g.lineH));
         ApplyPendingReveal(g);
+        for (ITextViewOverlay* o : m_overlays)
+            o->BeginFrame(*this);
         DrawRows(g, active);
 
         if (m_facts.keyboardActive && !active)
@@ -261,6 +283,14 @@ namespace Arcane::Editor
             ime.InputPos = ImVec2(m_facts.caretScreen.x - 1.0f, m_facts.caretScreen.y);
             ime.InputLineHeight = g.lineH;
             ime.ViewportId = window->Viewport->ID;
+        }
+
+        if (window->ScrollbarY)
+        {
+            const TextScrollbarPaint sp{ window->DrawList, this, ImGui::GetWindowScrollbarRect(window, ImGuiAxis_Y),
+                                         m_model->display.DisplayRowCount() };
+            for (ITextViewOverlay* o : m_overlays)
+                o->Scrollbar(sp);
         }
 
         ImGui::EndChild();
@@ -333,6 +363,16 @@ namespace Arcane::Editor
         if (hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             Activate();
+            // A press left of the text area is the gutter's: an overlay may consume it (bookmarks, fold arrows).
+            if (io.MousePos.x < g.clipMin.x + g.gutterW && !m_overlays.empty())
+            {
+                const TextGutterClick click{ HitAt(g, io.MousePos).row, io.MousePos.x - g.clipMin.x, ImGuiMouseButton_Left, m_gutter };
+                bool consumed = false;
+                for (ITextViewOverlay* o : m_overlays)
+                    if (o->GutterClicked(click)) { consumed = true; break; }
+                if (consumed)
+                    return;
+            }
             m_pressVersion = m_model->buffer.Version();
             // The gesture wants the primary LAST (Shift+click extends it).
             std::vector<Text::Selection> current;
@@ -488,7 +528,6 @@ namespace Arcane::Editor
         const ImU32 textCol = ImGui::GetColorU32(ImGuiCol_Text);
         const ImU32 dimCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
         const ImU32 selCol = ImGui::GetColorU32(ImGuiCol_TextSelectedBg);
-        const ImU32 lineCol = ImGui::GetColorU32(ImGuiCol_FrameBg);
         const ImU32 caretCol = ImGui::GetColorU32(ImGuiCol_InputTextCursor);
         const ImU32 gutterBg = ImGui::GetColorU32(ImGuiCol_WindowBg);
         ImFont* font = ImGui::GetFont();
@@ -498,13 +537,13 @@ namespace Arcane::Editor
         const std::vector<Text::Selection> sels = DisplayedSelections();
         const Text::Selection primary = m_model->selections.Primary();
         const std::uint32_t caretRow = rope.OffsetToPoint(primary.head).row;
-        const bool oneCaret = sels.size() == 1 && sels[0].anchor == sels[0].head;
         const bool caretVisible = active && (!s.caretBlink || std::fmod(ImGui::GetTime() - m_lastInputTime, kBlinkPeriod) < kBlinkOn);
         const float caretW = std::max(1.0f, std::floor(g.lineH / 16.0f));
         const float textLeft = g.clipMin.x + g.gutterW;
         const float x0 = textLeft - g.textOrigin.x;
         const float x1 = g.clipMax.x - g.textOrigin.x;
 
+        std::string rowText;
         dl->PushClipRect(ImVec2(textLeft, g.clipMin.y), g.clipMax, true);
         for (std::uint32_t dr = g.rows.first; dr < g.rows.last; ++dr)
         {
@@ -516,8 +555,13 @@ namespace Arcane::Editor
             m_maxLineWidth = std::max(m_maxLineWidth, layout.width);
             LineCursor cur(rope, row, layout, *g.glyphs, g.tab);
 
-            if (s.highlightCurrentLine && oneCaret && row == caretRow)
-                dl->AddRectFilled(ImVec2(textLeft, y), ImVec2(g.clipMax.x, y + g.lineH), lineCol);
+            // The overlays' background (current line, rulers, search matches) goes under selections and text.
+            rope.CopyTo({ lineStart, lineEnd }, rowText);
+            const TextRowPaint paint{ dl, this, row, dr, ImVec2(textLeft, y), ImVec2(g.clipMax.x, y + g.lineH), g.textOrigin.x, rowText,
+                                      g.glyphs->SpaceAdvance(),
+                                      [&cur, ox = g.textOrigin.x](std::uint32_t byteCol) { return ox + cur.XForColumn(byteCol); } };
+            for (ITextViewOverlay* o : m_overlays)
+                o->RowBackground(paint);
 
             // Selections touching this row: sorted and disjoint, so binary-search the first.
             auto it = std::partition_point(sels.begin(), sels.end(), [&](const Text::Selection& sel) { return SelMax(sel) < lineStart; });
@@ -585,6 +629,8 @@ namespace Arcane::Editor
                         const float cx = g.textOrigin.x + cur.XForColumn(static_cast<std::uint32_t>(sel.head - lineStart));
                         dl->AddRectFilled(ImVec2(cx, y), ImVec2(cx + caretW, y + g.lineH), caretCol);
                     }
+            for (ITextViewOverlay* o : m_overlays)
+                o->RowForeground(paint);
         }
         dl->PopClipRect();
 
@@ -592,15 +638,23 @@ namespace Arcane::Editor
         dl->PushClipRect(g.clipMin, ImVec2(textLeft, g.clipMax.y), true);
         dl->AddRectFilled(g.clipMin, ImVec2(textLeft, g.clipMax.y), gutterBg);
         const float digit = static_cast<const BakedAdvances*>(g.glyphs)->DigitAdvance();
+        const bool gutterHovered = ImGui::IsMouseHoveringRect(g.clipMin, ImVec2(textLeft, g.clipMax.y));
         for (std::uint32_t dr = g.rows.first; dr < g.rows.last; ++dr)
         {
             const std::uint32_t row = m_model->display.DisplayRowToBuffer(dr);
+            const float rowY = g.textOrigin.y + static_cast<float>(dr) * g.lineH;
+            const TextGutterPaint gutterPaint{ dl, this, row, dr, ImVec2(g.clipMin.x, rowY), ImVec2(textLeft, rowY + g.lineH), m_gutter,
+                                               gutterHovered };
+            for (ITextViewOverlay* o : m_overlays)
+                o->Gutter(gutterPaint);
             const std::optional<std::uint32_t> n = GutterNumber(row, caretRow, s.lineNumbers);
             if (!n)
                 continue;
             const std::string label = std::to_string(*n);
             const float w = font->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str()).x;
-            dl->AddText(font, fontSize, ImVec2(textLeft - digit - w, g.textOrigin.y + static_cast<float>(dr) * g.lineH),
+            // Right-aligned inside the numbers column, one digit from its right edge.
+            dl->AddText(font, fontSize,
+                        ImVec2(g.clipMin.x + m_gutter.numbersX + m_gutter.numbersW - digit - w, g.textOrigin.y + static_cast<float>(dr) * g.lineH),
                         row == caretRow ? textCol : dimCol, label.c_str());
         }
         dl->PopClipRect();
