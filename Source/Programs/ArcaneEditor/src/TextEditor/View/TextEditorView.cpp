@@ -356,10 +356,9 @@ namespace Arcane::Editor
         m_pendingReveal = { m_model->selections.Primary().head, false };
     }
 
-    void TextEditorView::ApplyBaselineKey(Text::TextCommands& cmds, const TextKeyPress& k, bool readOnly, std::uint32_t pageRows)
+    void TextEditorView::ApplyBaselineKey(Text::TextCommands& cmds, const TextKeyPress& k, bool readOnly)
     {
         const bool plain = !k.ctrl && !k.alt;
-        const bool ctrlOnly = k.ctrl && !k.alt;
         const bool extend = k.shift;
         switch (k.key)
         {
@@ -367,14 +366,15 @@ namespace Arcane::Editor
         case TextNamedKey::Right:    if (plain) cmds.MoveRight(extend); break;
         case TextNamedKey::Up:       if (plain) cmds.MoveUp(extend); break;
         case TextNamedKey::Down:     if (plain) cmds.MoveDown(extend); break;
-        case TextNamedKey::Home:     if (plain) cmds.MoveLineStart(extend); else if (ctrlOnly) cmds.MoveDocumentStart(extend); break;
-        case TextNamedKey::End:      if (plain) cmds.MoveLineEnd(extend); else if (ctrlOnly) cmds.MoveDocumentEnd(extend); break;
-        case TextNamedKey::PageUp:   if (plain) cmds.MovePageUp(pageRows, extend); break;
-        case TextNamedKey::PageDown: if (plain) cmds.MovePageDown(pageRows, extend); break;
+        case TextNamedKey::Home:
+        case TextNamedKey::End:
+        case TextNamedKey::PageUp:
+        case TextNamedKey::PageDown:
+        case TextNamedKey::Tab:
+            break;   // TE4-24: these arrive only as text.* rows (EditorActions via DispatchTextActions), so a key never runs twice
         case TextNamedKey::Backspace: if (plain && !k.shift && !readOnly) cmds.Backspace(); break;
         case TextNamedKey::Delete:    if (plain && !k.shift && !readOnly) cmds.DeleteForward(); break;
         case TextNamedKey::Enter:     if (plain && !readOnly) cmds.Newline(); break;      // autoIndent per the context
-        case TextNamedKey::Tab:       if (plain && !k.shift && !readOnly) cmds.Tab(); break;   // to the next tab stop, or a tab
         case TextNamedKey::Escape:
             if (plain && m_model->selections.Size() > 1)   // Esc collapses multiple cursors to the primary (Sublime)
                 cmds.SingleSelection();
@@ -392,7 +392,7 @@ namespace Arcane::Editor
             cmds.InsertText(text);
     }
 
-    void TextEditorView::HandleKeyboard(const Geometry& g, bool readOnly)
+    void TextEditorView::HandleKeyboard(const Geometry& /*g*/, bool readOnly)
     {
         TextInputHook& hook = TextInputHook::Get();
         // D-R1 / Review Focus F5: the frame's SECOND PollFrame (the first runs before
@@ -419,7 +419,6 @@ namespace Arcane::Editor
         if (std::all_of(in.events.begin(), in.events.end(), isChord))
             return;
         m_lastInputTime = ImGui::GetTime();
-        const std::uint32_t pageRows = std::max<std::uint32_t>(1, std::max<std::uint32_t>(1, g.rows.last - g.rows.first) - 1);
         // D-R1: front to back, never grouped by kind. Consecutive characters go in as
         // one run (one typing step); a named key applies at its place in the stream.
         std::string run;
@@ -445,7 +444,7 @@ namespace Arcane::Editor
                 continue;   // not the plain view's: EditorActions runs the chord's row
             flush();
             Text::TextCommands cmds(m_model->buffer, m_model->selections, MakeContext());
-            ApplyBaselineKey(cmds, e.key, readOnly, pageRows);
+            ApplyBaselineKey(cmds, e.key, readOnly);
         }
         flush();
         m_pendingReveal = { m_model->selections.Primary().head, false };

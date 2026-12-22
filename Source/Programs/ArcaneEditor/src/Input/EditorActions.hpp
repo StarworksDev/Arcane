@@ -48,11 +48,12 @@ namespace Arcane::Editor
     enum class ActionContext : std::uint8_t
     {
         Global, Viewport, Graph, AssetBrowser, Outliner, Inspector, Text, Console, InputDocument,
-        Document,   // S4: a focused asset document (Ctrl+S saves IT, not the scene)
+        Document,       // S4: a focused asset document (Ctrl+S saves IT, not the scene)
+        TextDocument,   // TE4-1 (text editor spec s7.2): a focused text editor view; ranked with the panels
     };
     [[nodiscard]] const char* ActionContextName(ActionContext c) noexcept;
     [[nodiscard]] bool ContextsOverlap(ActionContext a, ActionContext b) noexcept;
-    [[nodiscard]] int ContextSpecificity(ActionContext c) noexcept;    // Global 0 < Document 1 < panels 2 < Text 3
+    [[nodiscard]] int ContextSpecificity(ActionContext c) noexcept;    // Global 0 < Document 1 < panels, TextDocument 2 < Text 3
     [[nodiscard]] bool UsesImGuiRoute(ActionContext c) noexcept;       // all but Global and Viewport
 
     struct EditorActionDesc

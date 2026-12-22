@@ -119,7 +119,6 @@ namespace Arcane::Editor
             {
                 const auto c = static_cast<unsigned char>(name[0]);
                 if (std::isalpha(c)) return std::tolower(c);
-                if (c == '[') return std::nullopt;   // "[" alone is the start of a physical name
                 if (c > 0x20 && c < 0x7F && c != '+') return c;
             }
             if (const auto cp = SingleCodePoint(name); cp && *cp >= 0x80) return *cp;   // a non-Latin letter
@@ -175,7 +174,7 @@ namespace Arcane::Editor
         }
         const std::string_view key = parts.back();
         if (key.empty()) return std::nullopt;
-        if (key.front() == '[')
+        if (key.front() == '[' && key.size() > 1)   // "[KeyW]" is physical; a bare "[" is the labelled bracket key (TE4-1)
         {
             if (key.size() < 3 || key.back() != ']') return std::nullopt;
             const auto sc = ParsePhysical(key.substr(1, key.size() - 2));
@@ -265,6 +264,7 @@ namespace Arcane::Editor
         case ActionContext::Console:       return "Console";
         case ActionContext::InputDocument: return "Input Actions";
         case ActionContext::Document:      return "Document";
+        case ActionContext::TextDocument:  return "Text document";
         }
         return "?";
     }
@@ -273,10 +273,11 @@ namespace Arcane::Editor
     {
         switch (c)
         {
-        case ActionContext::Global:   return 0;
-        case ActionContext::Document: return 1;
-        case ActionContext::Text:     return 3;
-        default:                      return 2;
+        case ActionContext::Global:       return 0;
+        case ActionContext::Document:     return 1;
+        case ActionContext::TextDocument: return 2;   // alongside the panels (text editor spec s7.2)
+        case ActionContext::Text:         return 3;
+        default:                          return 2;
         }
     }
 
@@ -285,7 +286,10 @@ namespace Arcane::Editor
         if (a == ActionContext::Text || b == ActionContext::Text) return a == b;   // fires only while typing; Global never does
         if (a == b || a == ActionContext::Global || b == ActionContext::Global) return true;
         const auto docHosted = [](ActionContext c)
-        { return c == ActionContext::Graph || c == ActionContext::Inspector || c == ActionContext::InputDocument; };
+        {
+            return c == ActionContext::Graph || c == ActionContext::Inspector || c == ActionContext::InputDocument
+                || c == ActionContext::TextDocument;
+        };
         return (a == ActionContext::Document && docHosted(b)) || (b == ActionContext::Document && docHosted(a));
     }
 
@@ -538,6 +542,12 @@ namespace Arcane::Editor
             return EditorShortcutsLive(m_frame.playMode, m_frame.wantCaptureKeyboard, m_frame.captureLive,
                                        c == ActionContext::Viewport, m_frame.viewportActive);
         if (m_frame.captureLive) return false;
+        // The text document IS the typist (TE4-1, text editor spec s7.2): its
+        // view sets WantTextInput to receive characters, and its rows are
+        // navigation/editing chords; the unmodified ones use non-printing keys
+        // only (Home, Tab, F3), so they never steal a typed character. The
+        // caller (DispatchTextActions) runs them only while the view has focus.
+        if (c == ActionContext::TextDocument) return true;
         const bool typing = imguiRoute && ImGui::GetCurrentContext() ? ImGui::GetIO().WantTextInput : m_frame.wantTextInput;
         return s.chord.ctrl || s.chord.alt || s.chord.super || !typing;
     }

@@ -16,6 +16,8 @@
 
 #include <imgui.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -72,7 +74,9 @@ namespace Arcane::Editor
         void SetRowColorRuns(RowColorRunsFn fn) { m_rowRuns = std::move(fn); }
         [[nodiscard]] const RowColorRunsFn& RowColorRuns() const noexcept { return m_rowRuns; }   // tests: ask for a row's colours without a frame
         // Null restores the default (DefaultEditContext).
-        void SetEditContextProvider(EditContextProvider provider) { m_contextProvider = std::move(provider); }
+        void SetEditContextProvider(std::function<Text::EditContext(TextModel&)> provider) { m_contextProvider = std::move(provider); }
+        // TE4-24: the installed provider (empty = DefaultEditContext); tests check the document's is installed.
+        [[nodiscard]] const std::function<Text::EditContext(TextModel&)>& EditContextProvider() const { return m_contextProvider; }
         void Focus() { m_wantFocus = true; }
         void RevealOffset(Text::ByteOffset offset, bool center) { m_pendingReveal = { offset, center }; }
         [[nodiscard]] bool KeyboardActive() const noexcept { return m_facts.keyboardActive; }
@@ -83,6 +87,15 @@ namespace Arcane::Editor
         void SetZoom(float zoom);
         [[nodiscard]] const TextViewFacts& Facts() const noexcept { return m_facts; }
         [[nodiscard]] TextModel& Model() noexcept { return *m_model; }
+
+        // Accessors TE4-9 also adds (identical signatures): the text.* dispatch reads them.
+        [[nodiscard]] Text::SelectionSet& Selections() noexcept { return Model().selections; }
+        [[nodiscard]] const Text::SelectionSet& Selections() const noexcept { return m_model->selections; }
+        [[nodiscard]] std::int32_t PageRows() const noexcept { return static_cast<std::int32_t>(std::max<std::uint32_t>(Facts().visibleRows, 2) - 1); }
+        [[nodiscard]] bool Focused() const noexcept { return KeyboardActive(); }
+        void EnsureCursorVisible() { RevealOffset(Model().selections.Primary().head, false); }
+        void ZoomBy(int steps) { SetZoom(Zoom() * std::pow(1.1f, static_cast<float>(steps))); }   // one Ctrl+wheel notch per step
+        void ResetZoom() { SetZoom(1.0f); }
 
     private:
         struct Geometry
@@ -98,7 +111,7 @@ namespace Arcane::Editor
 
         void HandleMouse(const Geometry& g, bool hovered, bool readOnly);
         void HandleKeyboard(const Geometry& g, bool readOnly);
-        void ApplyBaselineKey(Text::TextCommands& cmds, const TextKeyPress& k, bool readOnly, std::uint32_t pageRows);
+        void ApplyBaselineKey(Text::TextCommands& cmds, const TextKeyPress& k, bool readOnly);
         // The ONE place typed text enters the buffer (a run of the stream's
         // consecutive characters, UTF-8). TE4-22's auto-close filter wraps it.
         void InsertTyped(Text::TextCommands& cmds, std::string_view text, bool readOnly);
@@ -117,7 +130,7 @@ namespace Arcane::Editor
         TextModel*      m_model;
         LineLayoutCache m_layouts;
         RowColorRunsFn  m_rowRuns;
-        EditContextProvider m_contextProvider;
+        std::function<Text::EditContext(TextModel&)> m_contextProvider;
         TextViewFacts   m_facts;
         TextMouseGesture m_mouse;
         std::uint64_t    m_pressVersion = 0;   // the buffer version at Press: a drag over an edit is abandoned

@@ -110,7 +110,7 @@ namespace Arcane::Editor
         TextSyntaxService*                                       syntax = nullptr;
     };
 
-    class TextDocument final : public EditorDocument
+    class TextDocument final : public EditorDocument, public TextActionTarget
     {
     public:
         // Null with `error` set: missing or unreadable, or above editor.text.openMaxMB.
@@ -219,6 +219,20 @@ namespace Arcane::Editor
         void NotifyOutsideChange() { if (m_outsideChange) m_outsideChange(); }
         void SetOutsideChangeHook(std::function<void()> hook) { m_outsideChange = std::move(hook); }
 
+        // TE4-24 (spec s7): runs one text.* row on the view through TextCommands; the shortcut
+        // dispatch (DispatchTextActions) and spec 2's palette both come here.
+        void RunTextAction(TextAction action) override;
+        // The context every TextCommands run on this document uses: the view's provider (typing,
+        // baseline keys), RunTextAction, and TE5's vim layer. `rerun` = the action a Yes to the
+        // cursor question re-runs; none = a refused count is reported as a note.
+        [[nodiscard]] Text::EditContext MakeEditContext(TextModel& model, std::optional<TextAction> rerun = std::nullopt);
+        // A command stopped at editor.text.maxCursors: how many cursors it asked for.
+        [[nodiscard]] std::optional<std::size_t> PendingCursorQuestion() const noexcept
+        {
+            return m_cursorQuestion ? std::optional<std::size_t>(m_cursorQuestion->count) : std::nullopt;
+        }
+        void AnswerCursorQuestion(bool yes);
+
         // Tests only: called first thing in InitAfterLoad with the model and view it sees.
         static std::function<void(TextModel*, TextEditorView*)>& InitAfterLoadProbeForTest();
 
@@ -320,6 +334,10 @@ namespace Arcane::Editor
         std::string                       m_canonicalUtf8;
         std::unique_ptr<TextModel>        m_model;            // created once by Open; never replaced
         std::unique_ptr<TextEditorView>   m_view;
+        // ---- text.* dispatch (TE4-24) ----
+        struct CursorQuestion { TextAction action; std::size_t count; };
+        std::optional<CursorQuestion>     m_cursorQuestion;
+        bool                              m_cursorsGranted = false;   // true while a confirmed action re-runs
         Text::TextEncoding                m_encoding = Text::TextEncoding::Utf8;
         std::optional<Text::TextEncoding> m_forcedEncoding;   // the Reopen with Encoding choice
         TextReadOnlyReason                m_contentReadOnly = TextReadOnlyReason::None;
