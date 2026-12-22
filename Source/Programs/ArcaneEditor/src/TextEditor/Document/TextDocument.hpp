@@ -21,6 +21,7 @@
 #include "TextEditor/TextActions.hpp"
 #include "TextEditor/TextSettings.hpp"
 #include "TextEditor/View/TextAreaOverlays.hpp"
+#include "TextEditor/View/FindBar.hpp"
 #include "TextEditor/View/TextClipboard.hpp"
 #include "TextEditor/View/TextEditorView.hpp"
 #include "TextEditor/View/TextModel.hpp"
@@ -164,6 +165,12 @@ namespace Arcane::Editor
         [[nodiscard]] const std::filesystem::path& Path() const noexcept { return m_path; }
         [[nodiscard]] const std::string& WindowLabel() const noexcept { return m_windowLabel; }
         // The PRIMARY model and view (canonical accessors).
+        // TE4-11: the find bar. Built in InitAfterLoad, so valid for every opened document.
+        [[nodiscard]] FindBarModel& FindBar() noexcept { return *m_find; }
+        [[nodiscard]] FindBarUiState& FindBarUi() noexcept { return m_findUi; }
+        [[nodiscard]] FindBarFrame MakeFindFrame();
+        // The current grammar (TE3-30 keeps it in the highlight cache); null before the cache exists.
+        [[nodiscard]] Text::GrammarSnapshot Grammar() const { return m_highlight ? m_highlight->Grammar() : Text::GrammarSnapshot{}; }
         [[nodiscard]] TextModel& Model() noexcept { return *m_model; }
         [[nodiscard]] const TextModel& Model() const noexcept { return *m_model; }
         [[nodiscard]] TextEditorView& View() noexcept { return *m_view; }
@@ -325,6 +332,14 @@ namespace Arcane::Editor
         std::unique_ptr<TextEditorView>   m_view;
         // TE4-9: the text area's extras. Declared after m_model and m_view; attached in InitAfterLoad.
         // TE4-18 switches the indent width to the document's own indentation.
+        // TE4-11: destroyed first of these (declared after m_model / m_view): its destructor unregisters
+        // its anchors from the buffer the primary model owns. Built in InitAfterLoad (D-R2).
+        std::unique_ptr<FindBarModel> m_find;
+        FindBarUiState m_findUi;
+        SearchHighlightOverlay m_searchOverlay{ [this]
+        {
+            return m_find ? MatchHighlights{ m_find->VisibleMatches(), m_find->ActiveMatch() } : MatchHighlights{};
+        } };
         TextAreaOverlay m_areaOverlay{ [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); } };
         Text::TextEncoding                m_encoding = Text::TextEncoding::Utf8;
         std::optional<Text::TextEncoding> m_forcedEncoding;   // the Reopen with Encoding choice

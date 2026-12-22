@@ -1,6 +1,7 @@
 #include "TextEditor/Document/TextDocument.hpp"
 
 #include "Input/EditorActions.hpp"
+#include "TextEditor/TextSearchLimits.hpp"
 #include "TextEditor/TextSettings.hpp"
 #include "TextEditor/View/TextInputHook.hpp"
 #include "TextEditor/View/TextSyntaxService.hpp"
@@ -10,6 +11,7 @@
 
 #include <Arcane/Text/Core/TextCommands.hpp>
 #include <Arcane/Text/Core/Utf8.hpp>
+#include <Arcane/Text/Syntax/Grammar.hpp>
 
 #include <imgui.h>
 
@@ -222,6 +224,25 @@ namespace Arcane::Editor
         // (TE3-30 InitHighlight, TE4-11/14/15/17/18/22, TE6), in task order.
         InitHighlight();
         View().AddOverlay(&m_areaOverlay);   // TE4-9
+        m_find = std::make_unique<FindBarModel>(Buffer());   // TE4-11
+        View().AddOverlay(&m_searchOverlay);                 // TE4-11
+    }
+
+    FindBarFrame TextDocument::MakeFindFrame()
+    {
+        const TextSettings& s = Arcane::Settings<TextSettings>();
+        TextEditorView& view = View();
+        FindBarFrame f;
+        f.selections = &view.Selections();
+        const Text::GrammarSnapshot grammar = Grammar();
+        f.wordChars = grammar ? std::string_view(grammar->Rules().Desc().wordChars) : std::string_view{};
+        f.limits = SearchLimitsFromSettings(s);
+        f.firstVisibleRow = view.Display().DisplayRowToBuffer(view.FirstVisibleDisplayRow());
+        f.lastVisibleRow = view.Display().DisplayRowToBuffer(view.LastVisibleDisplayRow());
+        f.scrollbarBuckets = static_cast<std::uint32_t>(std::max(1.0f, view.LineHeight() * static_cast<float>(
+                                 view.LastVisibleDisplayRow() - view.FirstVisibleDisplayRow() + 1)));
+        f.maxCursors = s.maxCursors;
+        return f;
     }
 
     // ---- syntax highlighting (TE3-30) ----------------------------------------
@@ -1227,6 +1248,22 @@ namespace Arcane::Editor
                 (void)RequestSave();
         }
         DrawBanner();
+        // TEMP until TE4-24 dispatches text.find: Ctrl+F opens the find bar while the view has the keyboard.
+        if (m_view->KeyboardActive() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
+        {
+            m_find->Open(false, m_view->Selections());
+            m_findUi.focusQuery = true;
+        }
+        if (m_find->IsOpen())
+        {
+            const FindBarFrame f = MakeFindFrame();
+            m_find->Update(f);
+            if (DrawFindBar(*m_find, f, m_findUi).closeRequested)
+            {
+                m_find->Close();
+                m_view->Focus();
+            }
+        }
         UpdateHighlightForViews();   // one BeginFrame per frame, before any view asks for rows (TE3-30)
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
         bool closeVerb = false;
