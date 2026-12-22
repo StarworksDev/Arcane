@@ -233,6 +233,7 @@ namespace Arcane::Editor
         }
 
         m_scene.Adopt(file, doc->id, *m_undo);
+        m_sceneDisk.Capture(file);
         m_recents.NoteSceneOpened(m_runtime->CurrentProject(), file);
         m_editSchedule->RequestFrame(Arcane::Editor::FrameRequest::SceneOpen);
         ARC_INFO("Opened scene {}", file.generic_string());
@@ -285,6 +286,19 @@ namespace Arcane::Editor
         const Arcane::Guid id = (sameFile && m_scene.Id().IsValid())
                               ? m_scene.Id() : Arcane::Guid::Generate();
 
+        // The file changed under the open scene (a text edit saved through Open as
+        // text; the scene does not reload from disk): saving would silently destroy
+        // it. Refuse; nothing is lost -- reopening the scene loads the text edits.
+        if (sameFile && m_sceneDisk.Valid() && m_sceneDisk.FileDiffers(file))
+        {
+            ARC_ERROR("Save Scene: refused -- '{}' changed on disk since it was opened or saved here", file.generic_string());
+            m_modalErrors.Push("Scene Error", "'" + file.filename().string() + "' was changed on disk (for example edited as text) "
+                           "after this scene was loaded, and saving would overwrite that change.\n"
+                           "Reopen the scene (File -> Open Scene) to load the file's changes, or use Save As to keep this "
+                           "version under another name.");
+            return false;
+        }
+
         std::string err;
         if (!Arcane::Scene::SaveSceneFile(file, m_runtime->Registry(), id, &err))
         {
@@ -312,6 +326,7 @@ namespace Arcane::Editor
         }
 
         m_scene.Adopt(file, id, *m_undo);
+        m_sceneDisk.Capture(file);
         m_recents.NoteSceneOpened(m_runtime->CurrentProject(), file);
         ARC_INFO("Saved scene {}", file.generic_string());
 

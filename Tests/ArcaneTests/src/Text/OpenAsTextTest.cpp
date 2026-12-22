@@ -77,7 +77,7 @@ namespace
         TextDocumentServices services;
         int assetSaves = 0;   // the app's afterAssetSave (cache invalidation) stand-in
 
-        explicit Fixture(const char* name)
+        explicit Fixture(const char* name, bool openDedicated = true)
         {
             path = FreshDir(name) / "s.arcsprite";
             SpriteAssetData data = SpriteDocument::NewSpriteData(Guid::Generate(), "s");
@@ -85,8 +85,11 @@ namespace
             host.RegisterFactory(".arcsprite", [this](const std::filesystem::path& p) -> std::unique_ptr<EditorDocument> {
                 SpriteDocument::Services sv; sv.undo = [this] { return &stack; };
                 return std::make_unique<SpriteDocument>(sv, p, *LoadSpriteAsset(p)); });
-            sprite = static_cast<SpriteDocument*>(host.OpenPath(path));
-            REQUIRE(sprite);
+            if (openDedicated)
+            {
+                sprite = static_cast<SpriteDocument*>(host.OpenPath(path));
+                REQUIRE(sprite);
+            }
             // The app's services (TE2-20 wiring): the asset id from the file,
             // and afterSave from THE composition (D-R7) -- no syntax service here.
             services.peekGuid = [](const std::filesystem::path& p) { return AssetRegistry::PeekId(p).value_or(Guid::Nil()); };
@@ -277,4 +280,20 @@ TEST_CASE("open as text: a grammar saved as text reloads the grammar AND runs th
 
     CHECK(svc.Registry().Generation() > gen);                    // the grammar reloaded live (TE3-30)
     CHECK(f.assetSaves == 1);                                    // AND the asset path ran (TE6-12)
+}
+
+// Review finding 1: a scene has a dedicated editor that is not a DocumentHost
+// factory, yet it must open as text locked like every other asset with its own editor.
+TEST_CASE("open as text: a scene opens locked although the scene editor is not a document factory", "[text-astext][text]")
+{
+    Fixture f("scene", /*openDedicated*/ false);
+    const std::filesystem::path scene = f.path.parent_path() / "level.arcscene";
+    WriteFile(scene, "{\"version\":1,\"entities\":[]}");
+    CHECK(f.host.HasDedicatedFactory(scene));
+    OpenAsTextFlow flow = f.Flow();
+    TextDocument* t = flow.Open(scene);
+    REQUIRE(t);
+    CHECK(t->LockedByDedicatedEditor());
+    CHECK(t->ReadOnly());
+    CHECK(t->Banner().kind == TextBannerKind::Locked);
 }

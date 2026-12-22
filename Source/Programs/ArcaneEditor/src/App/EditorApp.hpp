@@ -47,6 +47,7 @@
 #include "App/ModalGate.hpp"
 #include "App/UndoSettings.hpp"           // m_undoLimitsApplied + ReadUndoLimits (editor.undo.*)
 #include "Scene/UndoGate.hpp"             // ResolveDocumentUndo (DocumentUndo)
+#include "Documents/DiskSnapshot.hpp"
 #include "Documents/DocumentHost.hpp"
 #include "Documents/ExternalAssetReload.hpp"   // ExternalReloadCtx (text editor spec s5.4)
 #include "TextEditor/Document/OpenAsText.hpp"   // OpenAsText / MakeOpenAsTextFlow (text editor spec s5.4)
@@ -1159,6 +1160,10 @@ namespace Arcane::Editor
         // state: every effect below it (dialogs, file IO, ResetRegistry) is
         // performed here.
         Arcane::Editor::SceneSession m_scene;
+        // The bytes of the open scene's file as last loaded or saved here. A text
+        // edit saved over it (Open as text) is not reloaded into the live scene,
+        // so DoSaveScene refuses to silently overwrite such a file (spec s5.4).
+        Arcane::Editor::DiskSnapshot m_sceneDisk;
 
         // Window-menu panel visibility (PanelRegistry.hpp). The menu's
         // checkmarks and the tabs' X buttons write these same bools;

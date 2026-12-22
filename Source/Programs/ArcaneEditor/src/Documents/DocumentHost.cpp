@@ -1,5 +1,7 @@
 #include "Documents/DocumentHost.hpp"
 
+#include "Panels/AssetPanelModel.hpp"   // AssetKindOf: a scene's editor is not a document factory
+
 #include <Arcane/Base/Log.hpp>
 
 #include <imgui.h>
@@ -156,6 +158,9 @@ namespace Arcane::Editor
     bool DocumentHost::HasDedicatedFactory(const std::filesystem::path& path) const
     {
         const std::string ext = LowerExt(path);
+        // A scene has its own editor though it is not a DocumentHost route (SceneSession).
+        if (AssetKindOf(path.generic_string()) == AssetKind::Scene)
+            return true;
         return std::any_of(m_factories.begin(), m_factories.end(),
                            [&](const Route& r) { return !r.text && r.ext == ext; });
     }
