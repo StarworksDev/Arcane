@@ -73,6 +73,7 @@ namespace Arcane::Editor
         void RegisterTextFactory(std::string extension, OpenFactory factory);
         // True when a DEDICATED editor's extension factory (RegisterFactory) takes
         // `path`: never a text route (RegisterTextFactory), never the fallback.
+        // A scene counts too (its editor is the SceneSession, not a factory).
         // Open as Text locks exactly these (spec s5.4); FileOpener's
         // hasDedicatedEditor fact is this (spec s5.6). Case-insensitive like HasFactory.
         [[nodiscard]] bool HasDedicatedFactory(const std::filesystem::path& path) const;
@@ -101,7 +102,8 @@ namespace Arcane::Editor
 
         // ---- list --------------------------------------------------------
         EditorDocument* Add(std::unique_ptr<EditorDocument> doc);
-        EditorDocument* FindByGuid(const Arcane::Guid& guid);
+        // skipTextDocuments: ignore "Open as text" tabs, which share the asset's guid.
+        EditorDocument* FindByGuid(const Arcane::Guid& guid, bool skipTextDocuments = false);
         // T5 s7.11: the asset `guid` moved to `newPath`; the open document showing it (if any) retargets
         // through NoteMoved, so its next save writes the new path. No document open = nothing to do.
         void NoteAssetMoved(const Arcane::Guid& guid, const std::filesystem::path& newPath);

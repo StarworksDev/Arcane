@@ -1614,6 +1614,7 @@ namespace Arcane::Editor
                 if (const auto boot = Arcane::HostBoot::BootScene(m_runtime->Core(), *proj))
                 {
                     m_scene.Adopt(boot->file, boot->id, *m_undo);
+                    m_sceneDisk.Capture(boot->file);
                     // Cancelled again by ViewportSettingsReadLine if the
                     // persisted [EditorViewport][Camera] restores a transform
                     // (F3): the ini is read AFTER this on both boot paths.

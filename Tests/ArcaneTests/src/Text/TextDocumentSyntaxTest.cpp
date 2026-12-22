@@ -11,6 +11,7 @@
 #include <fstream>
 #include <memory>
 #include <string>
+#include <vector>
 
 using namespace Arcane;
 namespace fs = std::filesystem;
@@ -112,4 +113,43 @@ TEST_CASE("TextDocument: the grammar-reload step reloads a grammar saved in the 
     svc.NotifySaved(doc->CanonicalPath());       // the step, called as the composition calls it
     CHECK(svc.Registry().Generation() > gen);    // the saved grammar was re-read
     CHECK(svc.Registry().Find("Test") != svc.Registry().PlainText());
+}
+
+// Review finding 3: the view applies input INSIDE Draw, after the frame's one
+// BeginFrame/Sync. A row asked for in the same frame as an edit must see the
+// edited buffer's tokens, not the previous version's.
+TEST_CASE("TextDocument: row colours asked after an edit in the same frame come from the edited text", "[text-view]")
+{
+    Test::TempDir dir("syntax_doc_stale");
+    Write(dir.path / "engine" / "Test.arcsyntax", kGood);
+    Write(dir.path / "a.tst", "12 // c\nx\n");
+    Editor::TextSyntaxService svc(std::make_unique<Text::ManualHighlightExecutor>(), dir.path / "engine");
+    Editor::TextDocumentServices services;
+    services.syntax = &svc;
+    auto doc = OpenWith(dir.path / "a.tst", services);
+    DrawFrames(*doc, 2);   // the cache is synced at the opened version
+
+    ImGuiContext* prev = ImGui::GetCurrentContext();
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    ImGuiIO& io = ImGui::GetIO();
+    io.DisplaySize = ImVec2(1024, 768);
+    io.IniFilename = nullptr;
+    unsigned char* px = nullptr;
+    int w = 0, h = 0;
+    io.Fonts->GetTexDataAsRGBA32(&px, &w, &h);
+    ImGui::NewFrame();
+
+    // A new first line "x\n" pushes "12 // c" down to row 1 (an Enter / paste inside this frame's Draw).
+    Text::TextCommands(doc->Buffer(), doc->Model().selections).InsertText("x\n");
+    REQUIRE(doc->Highlight()->SyncedVersion() != doc->Buffer().Version());
+
+    std::vector<Editor::ViewColorRun> out;
+    REQUIRE(doc->View().RowColorRuns()(1, out));                 // the moved row
+    CHECK(doc->Highlight()->SyncedVersion() == doc->Buffer().Version());
+    CHECK(out.size() > 1u);                                      // number, space, comment: not the old row 1 ("x", one run)
+
+    ImGui::EndFrame();
+    ImGui::DestroyContext(ctx);
+    ImGui::SetCurrentContext(prev);
 }

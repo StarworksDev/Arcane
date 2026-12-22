@@ -1,5 +1,7 @@
 #include "Documents/DocumentHost.hpp"
 
+#include "Panels/AssetPanelModel.hpp"   // AssetKindOf: a scene's editor is not a document factory
+
 #include <Arcane/Base/Log.hpp>
 
 #include <imgui.h>
@@ -18,6 +20,9 @@ namespace Arcane::Editor
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
             return ext;
         }
+
+        // A text document is the only one keyed by a canonical file path.
+        bool IsTextDoc(const EditorDocument* d) { return d && !d->CanonicalPath().empty(); }
     }
 
     void DocumentHost::RegisterFactory(std::string extension, OpenFactory factory,
@@ -65,15 +70,19 @@ namespace Arcane::Editor
 
     EditorDocument* DocumentHost::OpenPath(const std::filesystem::path& path)
     {
+        const std::string ext = LowerExt(path);
+        // A dedicated editor wins over an "Open as text" tab of the same file (spec
+        // s5.4: both can be open): the text tab must not stand in for it.
+        const bool dedicated = std::any_of(m_factories.begin(), m_factories.end(),
+                                           [&](const Route& r) { return !r.text && r.ext == ext; });
         // Identity first (spec s5.3): any spelling of an open file focuses its
         // one tab, before anything is constructed.
         if (!m_byCanonical.empty())
-            if (EditorDocument* open = FindByCanonicalPath(Canonical(path)))
+            if (EditorDocument* open = FindByCanonicalPath(Canonical(path)); open && !(dedicated && IsTextDoc(open)))
             {
                 open->NoteReopened();
                 return m_focusRequest = open;
             }
-        const std::string ext = LowerExt(path);
         for (const Route& route : m_factories)
         {
             if (route.ext != ext)
@@ -86,7 +95,7 @@ namespace Arcane::Editor
             // re-surfaces one already open behind another tab.
             if (route.peek)
                 if (const Arcane::Guid peeked = route.peek(path); peeked.IsValid())
-                    if (EditorDocument* open = FindByGuid(peeked))
+                    if (EditorDocument* open = FindByGuid(peeked, dedicated))
                     {
                         open->NoteReopened();   // re-select its page like a fresh open (final fix R)
                         return m_focusRequest = open;
@@ -96,7 +105,7 @@ namespace Arcane::Editor
                 return nullptr;   // factory already logged the cause
             // Fallback dedup for peek-less routes.
             if (doc->AssetGuid().IsValid())
-                if (EditorDocument* open = FindByGuid(doc->AssetGuid()))
+                if (EditorDocument* open = FindByGuid(doc->AssetGuid(), dedicated))
                 {
                     open->NoteReopened();
                     return m_focusRequest = open;
@@ -156,6 +165,9 @@ namespace Arcane::Editor
     bool DocumentHost::HasDedicatedFactory(const std::filesystem::path& path) const
     {
         const std::string ext = LowerExt(path);
+        // A scene has its own editor though it is not a DocumentHost route (SceneSession).
+        if (AssetKindOf(path.generic_string()) == AssetKind::Scene)
+            return true;
         return std::any_of(m_factories.begin(), m_factories.end(),
                            [&](const Route& r) { return !r.text && r.ext == ext; });
     }
@@ -168,10 +180,10 @@ namespace Arcane::Editor
         return m_docs.back().get();
     }
 
-    EditorDocument* DocumentHost::FindByGuid(const Arcane::Guid& guid)
+    EditorDocument* DocumentHost::FindByGuid(const Arcane::Guid& guid, bool skipTextDocuments)
     {
         for (const auto& d : m_docs)
-            if (d->AssetGuid() == guid)
+            if (d->AssetGuid() == guid && !(skipTextDocuments && IsTextDoc(d.get())))
                 return d.get();
         return nullptr;
     }

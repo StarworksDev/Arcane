@@ -77,7 +77,7 @@ namespace
         TextDocumentServices services;
         int assetSaves = 0;   // the app's afterAssetSave (cache invalidation) stand-in
 
-        explicit Fixture(const char* name)
+        explicit Fixture(const char* name, bool openDedicated = true)
         {
             path = FreshDir(name) / "s.arcsprite";
             SpriteAssetData data = SpriteDocument::NewSpriteData(Guid::Generate(), "s");
@@ -85,8 +85,11 @@ namespace
             host.RegisterFactory(".arcsprite", [this](const std::filesystem::path& p) -> std::unique_ptr<EditorDocument> {
                 SpriteDocument::Services sv; sv.undo = [this] { return &stack; };
                 return std::make_unique<SpriteDocument>(sv, p, *LoadSpriteAsset(p)); });
-            sprite = static_cast<SpriteDocument*>(host.OpenPath(path));
-            REQUIRE(sprite);
+            if (openDedicated)
+            {
+                sprite = static_cast<SpriteDocument*>(host.OpenPath(path));
+                REQUIRE(sprite);
+            }
             // The app's services (TE2-20 wiring): the asset id from the file,
             // and afterSave from THE composition (D-R7) -- no syntax service here.
             services.peekGuid = [](const std::filesystem::path& p) { return AssetRegistry::PeekId(p).value_or(Guid::Nil()); };
@@ -277,4 +280,41 @@ TEST_CASE("open as text: a grammar saved as text reloads the grammar AND runs th
 
     CHECK(svc.Registry().Generation() > gen);                    // the grammar reloaded live (TE3-30)
     CHECK(f.assetSaves == 1);                                    // AND the asset path ran (TE6-12)
+}
+
+// Review finding 2: the reverse order. "Open as text" first, then open the
+// asset: the text tab carries the file's canonical path AND the asset guid, so
+// OpenPath used to hand it back and the dedicated editor never opened.
+TEST_CASE("open as text: opening the asset AFTER its text tab builds the dedicated editor (both stay open)", "[text-astext][text]")
+{
+    Fixture f("reverse", /*openDedicated*/ false);
+    TextDocument* t = f.Flow().Open(f.path);
+    REQUIRE(t);
+    REQUIRE(f.host.Count() == 1u);
+
+    EditorDocument* opened = f.host.OpenPath(f.path);
+    REQUIRE(opened);
+    CHECK(dynamic_cast<SpriteDocument*>(opened) != nullptr);     // the sprite editor, not the text tab
+    CHECK(f.host.Count() == 2u);
+
+    CHECK(f.host.OpenPath(f.path) == opened);                    // reopening focuses the sprite editor, not a third tab
+    CHECK(f.host.Count() == 2u);
+    CHECK(f.Flow().Open(f.path) == t);                           // and Open as Text still finds the text tab
+    CHECK(f.host.Count() == 2u);
+}
+
+// Review finding 1: a scene has a dedicated editor that is not a DocumentHost
+// factory, yet it must open as text locked like every other asset with its own editor.
+TEST_CASE("open as text: a scene opens locked although the scene editor is not a document factory", "[text-astext][text]")
+{
+    Fixture f("scene", /*openDedicated*/ false);
+    const std::filesystem::path scene = f.path.parent_path() / "level.arcscene";
+    WriteFile(scene, "{\"version\":1,\"entities\":[]}");
+    CHECK(f.host.HasDedicatedFactory(scene));
+    OpenAsTextFlow flow = f.Flow();
+    TextDocument* t = flow.Open(scene);
+    REQUIRE(t);
+    CHECK(t->LockedByDedicatedEditor());
+    CHECK(t->ReadOnly());
+    CHECK(t->Banner().kind == TextBannerKind::Locked);
 }

@@ -240,6 +240,10 @@ namespace Arcane::Editor
     {
         if (!m_highlight || !m_services.syntax)
             return false;
+        // The view applies input INSIDE Draw, after this frame's BeginFrame/Sync:
+        // re-sync once for an edit made since, so rows never mix old tokens with new bytes.
+        if (m_highlight->SyncedVersion() != Buffer().Version())
+            UpdateHighlightForViews();
         const Arcane::Text::LineTokens* tokens = m_highlight->Line(row);   // nullptr: not ready, the row draws plain (s4.4)
         if (!tokens)
             return false;
