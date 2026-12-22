@@ -1,5 +1,7 @@
 #include "TextEditor/Document/TextDocument.hpp"
 
+#include <Arcane/Text/Syntax/FoldMarkers.hpp>
+
 #include "Input/EditorActions.hpp"
 #include "TextEditor/TextSearchLimits.hpp"
 #include "TextEditor/TextSettings.hpp"
@@ -229,6 +231,8 @@ namespace Arcane::Editor
         View().AddOverlay(&m_areaOverlay);   // TE4-9
         m_find = std::make_unique<FindBarModel>(Buffer());   // TE4-11
         View().AddOverlay(&m_searchOverlay);                 // TE4-11
+        m_foldOverlay = std::make_unique<FoldGutterOverlay>(Model(), [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); });   // TE4-12
+        View().AddOverlay(m_foldOverlay.get());                                                                                                          // TE4-12
     }
 
     FindBarFrame TextDocument::MakeFindFrame()
@@ -1382,6 +1386,8 @@ namespace Arcane::Editor
             }
         }
         UpdateHighlightForViews();   // one BeginFrame per frame, before any view asks for rows (TE3-30)
+        if (Arcane::Text::HighlightCache* h = Highlight())   // TE4-12: null = no syntax service or cache yet: no marker folds
+            Arcane::Text::RefreshMarkerFolds(Model().folds, *h, Model().markerGeneration);
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
         bool closeVerb = false;
         // AltGr held is text, never a chord (spec s5.5): no shared verb and no text.* row fires.

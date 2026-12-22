@@ -1669,6 +1669,7 @@ project "ArcaneTests"
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextAreaOverlays.cpp",   -- TE4-9: the text-area overlays (current line, rulers, guides, whitespace, search backgrounds); TextDocument.cpp owns one
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/FindBarModel.cpp",   -- TE4-10: the find bar's pure state machine ([text-findbar])
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/FindBar.cpp",   -- TE4-11: the find bar's ImGui half; TextDocument.cpp draws it
+        "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/GutterOverlays.cpp",   -- TE4-12: the fold-arrow overlay
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/View/TextMouse.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/TextSniff.cpp",
         "%{wks.location}/Source/Programs/ArcaneEditor/src/TextEditor/Document/VcsProbe.cpp",
