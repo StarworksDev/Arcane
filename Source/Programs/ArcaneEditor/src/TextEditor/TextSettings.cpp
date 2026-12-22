@@ -167,6 +167,36 @@ namespace Arcane::Editor
             ARC_REFLECT_ATTR(Tooltip, "How many bytes the background match count scans before it lets a waiting Find "
                                       "Next, Replace All or select-all-matches run first. A slice always ends at a line "
                                       "break, so one very long line is a slice of its own.")
+        ARC_REFLECT_FIELD(TextSettings, rulers)
+            ARC_REFLECT_ATTR(DisplayName, "Rulers") ARC_REFLECT_ATTR(Category, "View")
+            ARC_REFLECT_ATTR(Keywords, "column guide margin line length vertical 80 120")
+            ARC_REFLECT_ATTR(Tooltip, "Columns that get a vertical ruler, comma-separated (\"80, 120\"). Empty = no rulers.")
+        ARC_REFLECT_FIELD(TextSettings, renderWhitespace)
+            ARC_REFLECT_ATTR(DisplayName, "Render whitespace") ARC_REFLECT_ATTR(Category, "View")
+            ARC_REFLECT_ATTR(Keywords, "spaces tabs dots arrows invisible characters show")
+            ARC_REFLECT_ATTR(Tooltip, "Draw spaces as dots and tabs as arrows: None; Boundary (all but single spaces "
+                                      "between words); Selection (inside selections only); All.")
+        ARC_REFLECT_FIELD(TextSettings, indentGuides)
+            ARC_REFLECT_ATTR(DisplayName, "Indent guides") ARC_REFLECT_ATTR(Category, "View")
+            ARC_REFLECT_ATTR(Keywords, "indentation vertical lines nesting levels")
+            ARC_REFLECT_ATTR(Tooltip, "Draw a faint vertical line at each indentation level.")
+        ARC_REFLECT_FIELD(TextSettings, multilineSearchMaxMB)
+            ARC_REFLECT_ATTR(DisplayName, "Multi-line search limit (MB)") ARC_REFLECT_ATTR(Category, "Search")
+            ARC_REFLECT_ATTR(Range, 1.0, 4096.0) ARC_REFLECT_ATTR(Flags, CVarFlags::Dev)
+            ARC_REFLECT_ATTR(Keywords, "regex newline find replace span lines memory")
+            ARC_REFLECT_ATTR(Tooltip, "A find pattern that can match across lines searches a full copy of the file; "
+                                      "files larger than this refuse such a search with a message.")
+        ARC_REFLECT_FIELD(TextSettings, detectIndentation)
+            ARC_REFLECT_ATTR(DisplayName, "Detect indentation") ARC_REFLECT_ATTR(Category, "Indentation")
+            ARC_REFLECT_ATTR(Scope, SettingScope::PreferencesProject)
+            ARC_REFLECT_ATTR(Keywords, "tabs spaces indent width guess file auto")
+            ARC_REFLECT_ATTR(Tooltip, "When a file opens, use the indentation it already has (tabs or spaces, and the "
+                                      "width) instead of Tab size / Insert spaces.")
+        ARC_REFLECT_FIELD(TextSettings, autoClosePairs)
+            ARC_REFLECT_ATTR(DisplayName, "Auto-close pairs") ARC_REFLECT_ATTR(Category, "Indentation")
+            ARC_REFLECT_ATTR(Keywords, "brackets quotes parentheses close automatically insert matching")
+            ARC_REFLECT_ATTR(Tooltip, "Typing an opening bracket or quote inserts its closing one; typing the closing one "
+                                      "over it steps past; Backspace between an empty pair removes both.")
     ARC_END_REFLECT_TYPE()
 
     ARC_SETTINGS(TextSettings);
