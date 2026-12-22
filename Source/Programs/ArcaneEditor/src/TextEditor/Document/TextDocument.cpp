@@ -231,6 +231,7 @@ namespace Arcane::Editor
         m_view->SetEditContextProvider([this](TextModel& m) { return MakeEditContext(m); });
         View().AddOverlay(&m_areaOverlay);   // TE4-9
         m_find = std::make_unique<FindBarModel>(Buffer());   // TE4-11
+        m_find->SetReadOnly(ReadOnly());
         m_find->SetRevealHandler([this](Text::ByteRange r)    // TE4-24: a find landing opens the fold hiding it, then scrolls to it
         {
             TextModel& m = Model();
@@ -369,6 +370,7 @@ namespace Arcane::Editor
     void TextDocument::RecomputeReadOnly()
     {
         m_readOnlyReason = m_locked ? TextReadOnlyReason::Locked : m_contentReadOnly;
+        if (m_find) m_find->SetReadOnly(ReadOnly());
     }
 
     TextBanner TextDocument::LockBanner() const

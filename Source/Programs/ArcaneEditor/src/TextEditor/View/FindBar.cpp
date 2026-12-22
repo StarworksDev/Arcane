@@ -53,9 +53,11 @@ namespace Arcane::Editor
         const bool cancel = (ui.queryWasActive || ui.replaceWasActive) && EditorActions::Get().Pressed("ui.cancel");
         ImGui::PushID("findbar");
         const float side = ImGui::GetFrameHeight();
+        ImGui::BeginDisabled(model.ReadOnly());   // a read-only document cannot be replaced into
         if (ImGui::Button(model.ReplaceMode() ? ICON_LC_CHEVRON_DOWN "##mode" : ICON_LC_CHEVRON_RIGHT "##mode", ImVec2(side, side)))
             model.SetReplaceMode(!model.ReplaceMode());
-        Tooltip("Toggle replace");
+        ImGui::EndDisabled();
+        Tooltip(model.ReadOnly() ? "Replace is unavailable: this document is read-only" : "Toggle replace");
         ImGui::SameLine();
         const float fieldWidth = std::max(side * 8.0f, ImGui::GetContentRegionAvail().x * 0.4f);
 

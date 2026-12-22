@@ -25,7 +25,7 @@ namespace Arcane::Editor
     void FindBarModel::Open(bool replace, const Text::SelectionSet& sels)
     {
         m_open = true;
-        m_replaceMode = replace;
+        m_replaceMode = replace && !m_readOnly;
         const Text::ByteRange r = Ordered(sels.Primary());
         m_searchStart = r.begin;
         if (r.end > r.begin)
@@ -48,9 +48,21 @@ namespace Arcane::Editor
     void FindBarModel::Open(std::string query, bool replace)
     {
         m_open = true;
-        m_replaceMode = replace;
+        m_replaceMode = replace && !m_readOnly;
         SetQueryText(std::move(query));
         m_dirty = true;
+    }
+
+    void FindBarModel::SetReadOnly(bool on)
+    {
+        m_readOnly = on;
+        if (on)
+        {
+            m_replaceMode = false;
+            m_worker.Cancel(Text::SearchJobKind::ReplaceAll);
+            m_replaceAllTicket = 0;
+            if (m_request == Request::Replace || m_request == Request::ReplaceAll) m_request = Request::None;
+        }
     }
 
     void FindBarModel::Close()
@@ -274,6 +286,7 @@ namespace Arcane::Editor
         {
             if (r.ticket != m_replaceAllTicket) return;
             m_replaceAllTicket = 0;
+            if (m_readOnly) return;   // never edit a read-only buffer, whatever raced in
             if (r.status != Text::SearchStatus::Complete)
             {
                 m_error = r.message.empty() ? std::string("Replace All stopped: the search did not complete.") : r.message;
@@ -385,6 +398,7 @@ namespace Arcane::Editor
             SubmitFind(req, snap, f, active ? active->begin : sel.begin, false);
             break;
         case Request::Replace:
+            if (m_readOnly) break;
             if (active && sel.begin == active->begin && sel.end == active->end)
             {
                 std::string text = m_replacement;
@@ -411,6 +425,7 @@ namespace Arcane::Editor
             break;
         case Request::ReplaceAll:
         {
+            if (m_readOnly) break;
             Text::SearchJob j = Job(Text::SearchJobKind::ReplaceAll, snap, f);
             j.replacement = m_replacement;
             j.regexReplacement = m_query.regex;

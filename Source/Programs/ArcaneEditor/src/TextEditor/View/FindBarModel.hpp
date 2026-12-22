@@ -50,7 +50,10 @@ namespace Arcane::Editor
         void Close();
         [[nodiscard]] bool IsOpen() const noexcept { return m_open; }
         [[nodiscard]] bool ReplaceMode() const noexcept { return m_replaceMode; }
-        void SetReplaceMode(bool on) noexcept { m_replaceMode = on; }
+        void SetReplaceMode(bool on) noexcept { m_replaceMode = on && !m_readOnly; }
+        // A read-only (or LOCKED) document: the replace row closes and Replace / Replace All do nothing.
+        [[nodiscard]] bool ReadOnly() const noexcept { return m_readOnly; }
+        void SetReadOnly(bool on);
 
         [[nodiscard]] const std::string& QueryText() const noexcept { return m_query.text; }
         void SetQueryText(std::string text);
@@ -131,7 +134,7 @@ namespace Arcane::Editor
         std::string m_replacement;
         Text::CompiledQuery m_compiled;
         std::string m_error;
-        bool m_open = false, m_replaceMode = false, m_inSelection = false, m_dirty = false, m_autoConfirm = false;
+        bool m_readOnly = false, m_open = false, m_replaceMode = false, m_inSelection = false, m_dirty = false, m_autoConfirm = false;
         std::uint64_t m_generation = 0, m_scopeVersion = 0;
         Text::ByteOffset m_searchStart = 0;
         std::vector<Text::ByteRange> m_visible;

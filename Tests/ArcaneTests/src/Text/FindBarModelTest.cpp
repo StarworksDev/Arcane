@@ -295,3 +295,37 @@ TEST_CASE("Find bar model: a multi-line query's kept count is marked approximate
     CHECK(m.CountText().find("~") == std::string::npos);
     CHECK(m.CountText().find("5") != std::string::npos);
 }
+
+TEST_CASE("Find bar model: a read-only document refuses Replace and Replace All; find still works", "[text-findbar]")
+{
+    TextBuffer buf(Rope::FromUtf8(Needles(17)), EolMap());
+    SelectionSet sels;
+    Editor::FindBarModel m(buf);
+    m.Open(true, sels);
+    m.SetQueryText("needle");
+    m.SetReplaceText("pin");
+    m.SetReadOnly(true);
+    CHECK_FALSE(m.ReplaceMode());   // the replace row closes
+    m.SetReplaceMode(true);
+    CHECK_FALSE(m.ReplaceMode());   // and cannot be reopened
+    const auto f = Frame(sels);
+    Settle(m, f);
+    const std::string before = buf.Text().ToString();
+    m.ReplaceAll();
+    Settle(m, f);
+    m.Replace();
+    Settle(m, f);
+    m.Replace();
+    Settle(m, f);
+    CHECK(buf.Text().ToString() == before);
+    m.Next();
+    Settle(m, f);
+    CHECK(m.ActiveMatch().has_value());   // find keeps working
+
+    m.SetReadOnly(false);                 // Enable editing: Replace All works again
+    m.SetReplaceMode(true);
+    CHECK(m.ReplaceMode());
+    m.ReplaceAll();
+    Settle(m, f);
+    CHECK(buf.Text().ToString().find("needle") == std::string::npos);
+}
