@@ -33,7 +33,7 @@ namespace Arcane::Editor
             }
             else
             {
-                ImGui::Text("Turn %llu matches into cursors?", static_cast<unsigned long long>(count));
+                ImGui::Text("Create %llu cursors?", static_cast<unsigned long long>(count));   // matches (Alt+Enter) or a text.* command (TE4-24)
                 ImGui::TextDisabled("That is more than editor.text.maxCursors (%u).", maxCursors);
                 if (ImGui::Button("Create cursors")) { answer = true; ImGui::CloseCurrentPopup(); }
                 ImGui::SameLine();

@@ -11,6 +11,7 @@
 #include <Arcane/Config/Settings.hpp>
 #include <Arcane/Core/Constant.hpp>
 
+#include <Arcane/Text/Core/FoldActions.hpp>
 #include <Arcane/Text/Core/TextCommands.hpp>
 #include <Arcane/Text/Core/Utf8.hpp>
 #include <Arcane/Text/Syntax/Grammar.hpp>
@@ -230,6 +231,17 @@ namespace Arcane::Editor
         m_view->SetEditContextProvider([this](TextModel& m) { return MakeEditContext(m); });
         View().AddOverlay(&m_areaOverlay);   // TE4-9
         m_find = std::make_unique<FindBarModel>(Buffer());   // TE4-11
+        m_find->SetRevealHandler([this](Text::ByteRange r)    // TE4-24: a find landing opens the fold hiding it, then scrolls to it
+        {
+            TextModel& m = Model();
+            const Text::Rope& rope = Buffer().Text();
+            const bool unfolded = Text::FoldCommands::RevealSelections(m.folds, m.display, m.selections, rope);
+            TextEditorView& v = View();
+            const std::uint32_t row = m.display.BufferRowToDisplay(rope.OffsetToPoint(r.begin).row);
+            const bool onScreen = !unfolded && v.VisibleRowCount() > 0
+                               && row >= v.FirstVisibleDisplayRow() && row <= v.LastVisibleDisplayRow();
+            v.RevealOffset(r.begin, !onScreen);               // centred when it was off screen; else only brought into view
+        });
         View().AddOverlay(&m_searchOverlay);                 // TE4-11
         m_foldOverlay = std::make_unique<FoldGutterOverlay>(Model(), [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); });   // TE4-12
         View().AddOverlay(m_foldOverlay.get());                                                                                                          // TE4-12
@@ -796,6 +808,7 @@ namespace Arcane::Editor
         const Text::ByteOffset o = std::min<Text::ByteOffset>(text.LineStart(row) + at.col, text.LineEnd(row));
         Text::TextCommands(Model().buffer, Model().selections, DefaultEditContext(Model()))
             .SetSelections({ Text::Selection{ 0, o, o, std::nullopt } });
+        Text::FoldCommands::RevealSelections(Model().folds, Model().display, Model().selections, text);   // TE4-12: landing in a fold opens it
         View().RevealOffset(o, true);   // centred (spec s9)
     }
 
@@ -893,19 +906,33 @@ namespace Arcane::Editor
         case TextAction::ColumnSelectRight:         break;   // TE4-23 wires text.columnSelect* here
         case TextAction::ExpandSelectionToBrackets:
         case TextAction::GoToMatchingBracket:       break;   // TE4-14 wires text.expandSelectionToBrackets / text.goToMatchingBracket here
-        case TextAction::Find:
-        case TextAction::Replace:
+        case TextAction::Find:                      m_find->Open(false, sels); m_findUi.focusQuery = true; break;
+        case TextAction::Replace:                   m_find->Open(!ReadOnly(), sels); m_findUi.focusQuery = true; break;
         case TextAction::FindNext:
-        case TextAction::FindPrevious:              break;   // TE4-10/11 wire text.find / replace / findNext / findPrevious here
+        case TextAction::FindPrevious:
+            if (!m_find->IsOpen())
+            {
+                // F3 with the bar closed opens it on the selection, then moves. Open marks the query new, and the
+                // first Update turns a new query into a type-to-search from the selection, which would replace
+                // the Next / Previous asked below: run that Update now, so the move is the request left standing.
+                m_find->Open(false, sels);
+                m_find->Update(MakeFindFrame());
+            }
+            if (action == TextAction::FindNext) m_find->Next();
+            else m_find->Previous();
+            break;
         case TextAction::GoToLine:                  break;   // TE4-13 wires text.goToLine here
-        case TextAction::Fold:
-        case TextAction::Unfold:                    break;   // TE4-12 wires text.fold / text.unfold here
+        case TextAction::Fold:                      // TE4-18 switches the width to the document's own indentation
+            Text::FoldCommands::FoldAtCursors(model.folds, model.display, cmd, static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize));
+            break;
+        case TextAction::Unfold:                    Text::FoldCommands::UnfoldAtCursors(model.folds, model.display, sels, buf.Text()); break;
         case TextAction::ToggleBookmark:
         case TextAction::NextBookmark:
         case TextAction::PreviousBookmark:          break;   // TE4-15 wires text.toggleBookmark / nextBookmark / previousBookmark here
         case TextAction::Count:                     break;
         }
-        // The primary stays on screen. (TE4-12 adds the fold reveal before this.)
+        // A caret never stays inside a fold (TE4-12), and the primary stays on screen.
+        Text::FoldCommands::RevealSelections(model.folds, model.display, sels, buf.Text());
         view.EnsureCursorVisible();
     }
 
@@ -1369,12 +1396,6 @@ namespace Arcane::Editor
                 (void)RequestSave();
         }
         DrawBanner();
-        // TEMP until TE4-24 dispatches text.find: Ctrl+F opens the find bar while the view has the keyboard.
-        if (m_view->KeyboardActive() && ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_F))
-        {
-            m_find->Open(false, m_view->Selections());
-            m_findUi.focusQuery = true;
-        }
         if (m_find->IsOpen())
         {
             const FindBarFrame f = MakeFindFrame();
@@ -1395,8 +1416,15 @@ namespace Arcane::Editor
         if (m_view->KeyboardActive() && !altGr)
         {
             ApplySharedVerbs(ReadTextSharedVerbs(keys), closeVerb);
-            DispatchTextActions(keys, *this);   // TE4-24; TE4-11's DrawCursorConfirmModal answers m_cursorQuestion after this
+            // TE4-24. One cursor question at a time: no text.* row runs while one is waiting for its answer.
+            if (!m_cursorQuestion && !m_find->PendingCursorConfirmation())
+                DispatchTextActions(keys, *this);
         }
+        // A command stopped at editor.text.maxCursors (Alt+F3, Ctrl+D, Ctrl+Alt+Up/Down) asks with TE4-11's
+        // modal; Create cursors re-runs it past the limit. Drawn every frame so a cleared question closes it.
+        if (const std::optional<bool> yes = DrawCursorConfirmModal(m_cursorQuestion.has_value(), m_cursorQuestion ? m_cursorQuestion->count : 0,
+                                                                   Arcane::Settings<TextSettings>().maxCursors))
+            AnswerCursorQuestion(*yes);
         ImGui::End();
         requestClose = !open || closeVerb;
     }
