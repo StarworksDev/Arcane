@@ -3,6 +3,7 @@
 #include "Helpers/SettingsSweep.hpp"
 #include <Arcane/Config/CVarRegistry.hpp>
 #include "Input/EditorActionTable.hpp"   // kEditorActionTable: the editor.keys.* members
+#include "TextEditor/TextActionTable.hpp"   // kTextActionTable: the editor.keys.text.* members
 #include <fstream>
 #include <set>
 #include <string>
@@ -77,12 +78,14 @@ TEST_CASE("sweep coverage: every registered cvar is a frozen SETTING name or an 
     (void)Editor::EditorActions::Get();
     constexpr std::string_view kKeys = "editor.keys.";
     std::set<std::string, std::less<>> actionIds;
-    for (const Editor::EditorActionDesc& a : Editor::kEditorActionTable)
+    const auto addAction = [&](std::string_view id)
     {
-        actionIds.insert(std::string(a.id));
-        INFO("action " << std::string(a.id));
-        CHECK_FALSE(CVarRegistry::Get().Find(std::string(kKeys) + std::string(a.id)).IsStale());
-    }
+        actionIds.insert(std::string(id));
+        INFO("action " << std::string(id));
+        CHECK_FALSE(CVarRegistry::Get().Find(std::string(kKeys) + std::string(id)).IsStale());
+    };
+    for (const Editor::EditorActionDesc& a : Editor::kEditorActionTable) addAction(a.id);
+    for (const Editor::TextActionRow& r : Editor::kTextActionTable) addAction(r.desc.id);   // TE4-2
 
     std::string unlisted;
     for (const std::string& name : CVarRegistry::Get().Names(true))

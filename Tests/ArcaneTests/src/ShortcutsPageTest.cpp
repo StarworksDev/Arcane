@@ -5,6 +5,7 @@
 #include "Helpers/TestTypeContext.hpp"
 #include "Input/EditorActionTable.hpp"
 #include "Input/EditorActions.hpp"
+#include "TextEditor/TextActionTable.hpp"
 #include "Settings/SettingsApply.hpp"
 #include "Settings/SettingsModel.hpp"
 #include "Settings/ShortcutsPage.hpp"
@@ -62,7 +63,7 @@ namespace
 TEST_CASE("Shortcuts page: one row per action, searchable by name, context and chord", "[shortcuts][settings-ui]")
 {
     Rig r;
-    CHECK(BuildShortcutRows(r.actions, "").size() == kEditorActionTable.size());
+    CHECK(BuildShortcutRows(r.actions, "").size() == (kEditorActionTable.size() + kTextActionTable.size()));
     const auto undo = BuildShortcutRows(r.actions, "undo");
     REQUIRE(undo.size() == 1);
     CHECK(undo[0].chord == "Ctrl+Z");
@@ -233,7 +234,7 @@ TEST_CASE("Shortcuts page: every page write reports its cvar to the archive sink
     CHECK((heard == std::vector<std::string>{ "editor.keys.edit.redo" }));
     heard.clear();
     ResetAllShortcuts(r.actions, sink);
-    CHECK(heard.size() == kEditorActionTable.size());
+    CHECK(heard.size() == (kEditorActionTable.size() + kTextActionTable.size()));
 }
 
 TEST_CASE("Shortcuts page: a User-rung binding is marked 'Overridden by', is clearable from the row, and Reset All clears it too", "[shortcuts][settings-ui]")
@@ -297,7 +298,7 @@ TEST_CASE("Shortcuts page: a User-rung binding is marked 'Overridden by', is cle
         CHECK(FormatKeyChord(*r.actions.ChordOf("edit.undo")) == "Ctrl+Z");
         CHECK(std::count(heard.begin(), heard.end(), std::pair<Arcane::SetBy, std::string>{ Arcane::SetBy::User, "editor.keys.edit.undo" }) == 1);
         CHECK(std::count_if(heard.begin(), heard.end(), [](const auto& h) { return h.first == Arcane::SetBy::EditorUser; })
-              == static_cast<std::ptrdiff_t>(kEditorActionTable.size()));
+              == static_cast<std::ptrdiff_t>((kEditorActionTable.size() + kTextActionTable.size())));
         for (const ShortcutRow& row : BuildShortcutRows(r.actions, "")) { INFO(row.id); CHECK(row.overriddenBy == Arcane::SetBy::Default); }
     }
 }
