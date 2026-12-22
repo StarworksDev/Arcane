@@ -99,7 +99,6 @@ TEST_CASE("text view: typed characters insert, baseline keys move and edit, read
     CHECK(Text(model) == "Xbc\ndef");
     key(ImGuiKey_Enter);
     CHECK(Text(model) == "X\nbc\ndef");
-    key(ImGuiKey_End);
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, true);
     key(ImGuiKey_LeftArrow);
     ImGui::GetIO().AddKeyEvent(ImGuiMod_Shift, false);
@@ -112,13 +111,13 @@ TEST_CASE("text view: typed characters insert, baseline keys move and edit, read
     draw(true);
     key(ImGuiKey_Delete, true);
     CHECK(Text(model) == before);                          // read-only: nothing typed or deleted...
-    key(ImGuiKey_Home, true);
-    CHECK(model.selections.Primary().head == model.buffer.Text().LineStart(1));   // ...but the caret still moves
-
+    key(ImGuiKey_LeftArrow, true);
+    CHECK(model.selections.Primary().Empty());             // ...but the caret still moves (Left collapses the selection)
+    // Home / End / PageUp / PageDown / Tab are text.* rows now (TE4-24): TextActionsDispatchTest.
+    const std::string homeless = Text(model);
     key(ImGuiKey_Tab);
-    const auto& s = Arcane::Settings<TextSettings>();
-    CHECK(Text(model).substr(2, s.insertSpaces ? static_cast<std::size_t>(s.tabSize) : 1u)
-          == (s.insertSpaces ? std::string(static_cast<std::size_t>(s.tabSize), ' ') : std::string("\t")));
+    key(ImGuiKey_Home);
+    CHECK(Text(model) == homeless);                        // the view alone no longer handles a bound key
 }
 
 TEST_CASE("text view: keys and characters typed in one frame apply in arrival order (D-R1)", "[text-view]")
@@ -132,17 +131,14 @@ TEST_CASE("text view: keys and characters typed in one frame apply in arrival or
     draw();
     ImGuiIO& io = ImGui::GetIO();
     io.AddInputCharacter('X');
-    io.AddKeyEvent(ImGuiKey_End, true);                    // ImGui trickles End and Y to the next frame; the stream reads them now
+    io.AddKeyEvent(ImGuiKey_RightArrow, true);             // ImGui trickles Right and Y to the next frame; the stream reads them now
     io.AddInputCharacter('Y');
     draw();
-    io.AddKeyEvent(ImGuiKey_End, false);
+    io.AddKeyEvent(ImGuiKey_RightArrow, false);
     draw();
-    CHECK(Text(model) == "XabcY");                         // grouped by kind it would read "abcXY"
+    CHECK(Text(model) == "XaYbc");                         // grouped by kind it would read "aXYbc"
 
     // Rev-2 A12: a chord in the stream is not the plain view's -- nothing is typed for it.
-    io.AddKeyEvent(ImGuiKey_Home, true);
-    draw();
-    io.AddKeyEvent(ImGuiKey_Home, false);
     io.AddInputCharacter('1');
     io.AddKeyEvent(ImGuiMod_Ctrl, true);
     io.AddKeyEvent(ImGuiKey_K, true);
@@ -151,31 +147,31 @@ TEST_CASE("text view: keys and characters typed in one frame apply in arrival or
     io.AddInputCharacter('2');
     draw();
     draw();
-    CHECK(Text(model) == "12XabcY");
+    CHECK(Text(model) == "XaY12bc");
 }
 
 TEST_CASE("text view: commands take the EditContext from the installed provider", "[text-view]")
 {
     ImGuiHarness h;
-    TextModel model(Rope::FromUtf8("abc"));
+    TextModel model(Rope::FromUtf8("  abc"));
+    model.selections.SetSingle(5, 5);
     TextEditorView view(model);
     int calls = 0;
     view.SetEditContextProvider([&](TextModel& m)
     {
         ++calls;
         Arcane::Text::EditContext ctx = DefaultEditContext(m);
-        ctx.tabSize = 2;
-        ctx.insertSpaces = true;
+        ctx.autoIndent = false;
         return ctx;
     });
     view.Focus();
     const auto draw = [&] { h.Frame([&] { view.Draw("##tv", ImVec2(0, 0), false); }); };
     draw();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, true);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
     draw();
-    ImGui::GetIO().AddKeyEvent(ImGuiKey_Tab, false);
+    ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
     draw();
-    CHECK(Text(model) == "  abc");                         // the provider's two-column tab stop
+    CHECK(Text(model) == "  abc\n");                       // the provider's autoIndent = false: no indentation copied
     CHECK(calls > 0);
 }
 

@@ -13,4 +13,18 @@ namespace Arcane::Editor
         v.close = a.PressedInWindow("document.close") || a.PressedInWindow("document.closeAlt");
         return v;
     }
+
+    int DispatchTextActions(EditorActions& actions, TextActionTarget& target)
+    {
+        actions.MarkContextActive(ActionContext::TextDocument);
+        int ran = 0;
+        for (const TextActionRow& row : kTextActionTable)
+        {
+            const bool fired = row.repeats ? actions.PressedRepeat(row.desc.id) : actions.Pressed(row.desc.id);
+            if (!fired) continue;
+            target.RunTextAction(row.action);
+            ++ran;
+        }
+        return ran;
+    }
 }

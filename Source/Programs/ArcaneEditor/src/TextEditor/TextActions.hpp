@@ -10,6 +10,7 @@
 // (ActionContext::TextDocument) here.
 
 #include "Input/EditorActions.hpp"
+#include "TextEditor/TextActionTable.hpp"
 
 namespace Arcane::Editor
 {
@@ -18,4 +19,18 @@ namespace Arcane::Editor
         bool undo = false, redo = false, cut = false, copy = false, paste = false, close = false;
     };
     [[nodiscard]] TextSharedVerbs ReadTextSharedVerbs(const EditorActions& actions);
+
+    // Whatever runs text.* rows: TextDocument (on its focused view), and spec 2's palette.
+    class TextActionTarget
+    {
+    public:
+        virtual ~TextActionTarget() = default;
+        virtual void RunTextAction(TextAction action) = 0;
+    };
+
+    // Once per frame by the document whose view holds keyboard focus, after the view handled
+    // its own input. Marks ActionContext::TextDocument active (so Ctrl+D shadows edit.duplicate
+    // and Home shadows the viewport's Frame All, spec s7) and runs every row that fired --
+    // motions and edits on key repeat (TextActionRow::repeats). Returns how many ran.
+    int DispatchTextActions(EditorActions& actions, TextActionTarget& target);
 }

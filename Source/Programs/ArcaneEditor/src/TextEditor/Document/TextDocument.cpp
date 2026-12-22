@@ -10,6 +10,7 @@
 
 #include <Arcane/Text/Core/TextCommands.hpp>
 #include <Arcane/Text/Core/Utf8.hpp>
+#include <Arcane/Text/Syntax/Grammar.hpp>
 
 #include <imgui.h>
 
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <expected>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
@@ -221,6 +223,8 @@ namespace Arcane::Editor
         // D-R2: later tasks append the buffer- and view-bound construction here
         // (TE3-30 InitHighlight, TE4-11/14/15/17/18/22, TE6), in task order.
         InitHighlight();
+        // TE4-24: typing and the baseline keys get the same context as the text.* rows.
+        m_view->SetEditContextProvider([this](TextModel& m) { return MakeEditContext(m); });
     }
 
     // ---- syntax highlighting (TE3-30) ----------------------------------------
@@ -766,6 +770,116 @@ namespace Arcane::Editor
         View().RevealOffset(o, true);   // centred (spec s9)
     }
 
+    Text::EditContext TextDocument::MakeEditContext(TextModel& model, std::optional<TextAction> rerun)
+    {
+        // The editor.text.* editing settings and the model's display map (TE2-11) ...
+        Text::EditContext ec = DefaultEditContext(model);
+        // ... plus the grammar's word characters and comment tokens.
+        if (m_highlight)
+            if (const Text::GrammarSnapshot g = m_highlight->Grammar())
+            {
+                const Text::GrammarDesc& d = g->Rules().Desc();
+                ec.wordChars = Text::WordChars::FromSpec(d.wordChars);
+                ec.comment = Text::CommentTokens{ d.lineComment, d.blockCommentBegin, d.blockCommentEnd };
+            }
+        ec.confirmCursors = [this, rerun](std::size_t requested)
+        {
+            if (m_cursorsGranted) return true;
+            if (rerun)
+                m_cursorQuestion = CursorQuestion{ *rerun, requested };   // a Yes re-runs the action
+            else                                                          // typing / vim: nothing to re-run, say why
+                ShowNote(std::format("Not added: {} cursors is more than editor.text.maxCursors ({}).",
+                                     requested, Arcane::Settings<TextSettings>().maxCursors));
+            return false;
+        };
+        return ec;
+    }
+
+    void TextDocument::AnswerCursorQuestion(bool yes)
+    {
+        const std::optional<CursorQuestion> q = std::exchange(m_cursorQuestion, std::nullopt);
+        if (!q || !yes) return;
+        m_cursorsGranted = true;
+        RunTextAction(q->action);
+        m_cursorsGranted = false;
+    }
+
+    void TextDocument::RunTextAction(TextAction action)
+    {
+        TextEditorView& view = View();
+        TextModel& model = Model();
+        Text::TextBuffer& buf = Buffer();
+        Text::SelectionSet& sels = model.selections;
+        Text::TextCommands cmd(buf, sels, MakeEditContext(model, action));   // a refused cursor count re-runs `action` on Yes
+        const auto page = static_cast<std::uint32_t>(std::max(1, view.PageRows()));
+        switch (action)
+        {
+        case TextAction::WordLeft:                  cmd.MoveWordLeft(false); break;
+        case TextAction::WordRight:                 cmd.MoveWordRight(false); break;
+        case TextAction::SelectWordLeft:            cmd.MoveWordLeft(true); break;
+        case TextAction::SelectWordRight:           cmd.MoveWordRight(true); break;
+        case TextAction::LineStart:                 cmd.MoveLineStart(false); break;
+        case TextAction::LineEnd:                   cmd.MoveLineEnd(false); break;
+        case TextAction::SelectLineStart:           cmd.MoveLineStart(true); break;
+        case TextAction::SelectLineEnd:             cmd.MoveLineEnd(true); break;
+        case TextAction::DocumentStart:             cmd.MoveDocumentStart(false); break;
+        case TextAction::DocumentEnd:               cmd.MoveDocumentEnd(false); break;
+        case TextAction::SelectDocumentStart:       cmd.MoveDocumentStart(true); break;
+        case TextAction::SelectDocumentEnd:         cmd.MoveDocumentEnd(true); break;
+        case TextAction::PageUp:                    cmd.MovePageUp(page, false); break;
+        case TextAction::PageDown:                  cmd.MovePageDown(page, false); break;
+        case TextAction::SelectPageUp:              cmd.MovePageUp(page, true); break;
+        case TextAction::SelectPageDown:            cmd.MovePageDown(page, true); break;
+        case TextAction::AddNextMatch:              cmd.AddNextMatch(); break;
+        case TextAction::SelectAllMatches:          cmd.SelectAllMatches(); break;
+        case TextAction::SplitSelectionIntoLines:   cmd.SplitSelectionIntoLines(); break;
+        case TextAction::AddCursorAbove:            cmd.AddCursorAbove(); break;
+        case TextAction::AddCursorBelow:            cmd.AddCursorBelow(); break;
+        case TextAction::SelectLine:                cmd.SelectLine(); break;
+        case TextAction::DuplicateLine:             if (!ReadOnly()) cmd.DuplicateLines(); break;
+        case TextAction::DeleteLine:                if (!ReadOnly()) cmd.DeleteLines(); break;
+        case TextAction::MoveLineUp:                if (!ReadOnly()) cmd.MoveLinesUp(); break;
+        case TextAction::MoveLineDown:              if (!ReadOnly()) cmd.MoveLinesDown(); break;
+        case TextAction::Indent:                    if (!ReadOnly()) cmd.Tab(); break;       // rows indent; else to the next tab stop
+        case TextAction::IndentAlt:                 if (!ReadOnly()) cmd.Indent(); break;
+        case TextAction::Outdent:
+        case TextAction::OutdentAlt:                if (!ReadOnly()) cmd.Outdent(); break;
+        case TextAction::ToggleLineComment:         if (!ReadOnly()) cmd.ToggleLineComment(); break;
+        case TextAction::ToggleBlockComment:        if (!ReadOnly()) cmd.ToggleBlockComment(); break;
+        case TextAction::JoinLines:                 if (!ReadOnly()) cmd.JoinLines(); break;
+        case TextAction::ZoomIn:                    view.ZoomBy(1); break;
+        case TextAction::ZoomOut:                   view.ZoomBy(-1); break;
+        case TextAction::ZoomReset:                 view.ResetZoom(); break;
+        case TextAction::ConvertLineEndings:        // spec s3.5: explicit, one undo step, to the dominant style
+            if (!ReadOnly())
+            {
+                NotifyOutsideChange();
+                (void)buf.ConvertLineEndings(buf.Eols().Dominant(), sels);
+            }
+            break;
+        // Not dispatched yet: each lands with the task that builds its target.
+        case TextAction::ColumnSelectUp:
+        case TextAction::ColumnSelectDown:
+        case TextAction::ColumnSelectLeft:
+        case TextAction::ColumnSelectRight:         break;   // TE4-23 wires text.columnSelect* here
+        case TextAction::ExpandSelectionToBrackets:
+        case TextAction::GoToMatchingBracket:       break;   // TE4-14 wires text.expandSelectionToBrackets / text.goToMatchingBracket here
+        case TextAction::Find:
+        case TextAction::Replace:
+        case TextAction::FindNext:
+        case TextAction::FindPrevious:              break;   // TE4-10/11 wire text.find / replace / findNext / findPrevious here
+        case TextAction::GoToLine:                  break;   // TE4-13 wires text.goToLine here
+        case TextAction::Fold:
+        case TextAction::Unfold:                    break;   // TE4-12 wires text.fold / text.unfold here
+        case TextAction::ToggleBookmark:
+        case TextAction::NextBookmark:
+        case TextAction::PreviousBookmark:          break;   // TE4-15 wires text.toggleBookmark / nextBookmark / previousBookmark here
+        case TextAction::Count:                     break;
+        }
+        // The primary stays on screen. (TE4-12 adds the fold reveal before this.)
+        view.EnsureCursorVisible();
+    }
+
     void TextDocument::RevealPoint(std::uint32_t row, std::uint32_t col)
     {
         GoTo(Text::Point{ row, col });
@@ -1229,10 +1343,13 @@ namespace Arcane::Editor
         UpdateHighlightForViews();   // one BeginFrame per frame, before any view asks for rows (TE3-30)
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
         bool closeVerb = false;
-        // AltGr held is text, never a chord (spec s5.5): no shared verb fires.
+        // AltGr held is text, never a chord (spec s5.5): no shared verb and no text.* row fires.
         const bool altGr = TextInputHook::Get().Layout().hasAltGr && ImGui::IsKeyDown(ImGuiKey_RightAlt);
         if (m_view->KeyboardActive() && !altGr)
+        {
             ApplySharedVerbs(ReadTextSharedVerbs(keys), closeVerb);
+            DispatchTextActions(keys, *this);   // TE4-24; TE4-11's DrawCursorConfirmModal answers m_cursorQuestion after this
+        }
         ImGui::End();
         requestClose = !open || closeVerb;
     }
