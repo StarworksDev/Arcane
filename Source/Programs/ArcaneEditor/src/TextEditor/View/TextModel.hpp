@@ -8,6 +8,7 @@
 
 #include <Arcane/Text/Core/DisplayMap.hpp>
 #include <Arcane/Text/Core/EolMap.hpp>
+#include <Arcane/Text/Core/FoldModel.hpp>
 #include <Arcane/Text/Core/Rope.hpp>
 #include <Arcane/Text/Core/Selection.hpp>
 #include <Arcane/Text/Core/TextBuffer.hpp>
@@ -15,6 +16,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <vector>
 
 namespace Arcane::Editor
 {
@@ -26,11 +29,25 @@ namespace Arcane::Editor
         explicit TextModel(Text::TextBuffer& shared);
         TextModel(const TextModel&) = delete;
         TextModel& operator=(const TextModel&) = delete;
+        ~TextModel();
 
         std::unique_ptr<Text::TextBuffer> owned;   // declared BEFORE `buffer`; null when shared
         Text::TextBuffer&  buffer;
         Text::SelectionSet selections;
         Text::DisplayMap   display;
+        Text::FoldModel    folds;                       // TE4-12: per view, like the display map (spec s5.1)
+        bool editing = false;                           // TE4-17: this model's view is running a command right now
+        bool followForeignEdits = false;                // TE4-17: a split: other views' edits shift these selections
+        std::uint64_t markerGeneration = 0;             // TE4-12: Text::RefreshMarkerFolds' seen ContentGeneration
+        std::vector<Text::FoldRange> displaySyncedFolds;   // SyncDisplay's bookkeeping: the folded set last applied
+
+        // Folds are anchors and move with every edit; a split view's selections follow
+        // edits made through the other view (TE4-17).
+        struct EditSync final : Text::EditObserver
+        {
+            TextModel* model = nullptr;
+            void OnBufferEdited(std::span<const Text::EditShift> edits, std::uint64_t version) override;
+        } editSync;
 
         // Rebuilds `display` when the buffer's version (TE4-12: or the fold
         // set) changed since the last call. Called at the start of

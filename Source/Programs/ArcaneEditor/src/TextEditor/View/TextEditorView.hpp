@@ -96,6 +96,8 @@ namespace Arcane::Editor
         [[nodiscard]] const Text::TextBuffer& Buffer() const noexcept { return Model().buffer; }
         [[nodiscard]] Text::SelectionSet& Selections() noexcept { return Model().selections; }
         [[nodiscard]] const Text::SelectionSet& Selections() const noexcept { return Model().selections; }
+        [[nodiscard]] Text::FoldModel& Folds() noexcept { return Model().folds; }
+        [[nodiscard]] const Text::FoldModel& Folds() const noexcept { return Model().folds; }
         [[nodiscard]] Text::DisplayMap& Display() noexcept { return Model().display; }
         [[nodiscard]] const Text::DisplayMap& Display() const noexcept { return Model().display; }
         // Display rows (TE2's Facts().firstVisibleRow is a BUFFER row). A pending

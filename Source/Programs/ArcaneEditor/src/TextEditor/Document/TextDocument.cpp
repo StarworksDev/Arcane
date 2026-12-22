@@ -1,5 +1,7 @@
 #include "TextEditor/Document/TextDocument.hpp"
 
+#include <Arcane/Text/Syntax/FoldMarkers.hpp>
+
 #include "Input/EditorActions.hpp"
 #include "TextEditor/TextSettings.hpp"
 #include "TextEditor/View/TextInputHook.hpp"
@@ -222,6 +224,8 @@ namespace Arcane::Editor
         // (TE3-30 InitHighlight, TE4-11/14/15/17/18/22, TE6), in task order.
         InitHighlight();
         View().AddOverlay(&m_areaOverlay);   // TE4-9
+        m_foldOverlay = std::make_unique<FoldGutterOverlay>(Model(), [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); });   // TE4-12
+        View().AddOverlay(m_foldOverlay.get());                                                                                                          // TE4-12
     }
 
     // ---- syntax highlighting (TE3-30) ----------------------------------------
@@ -1228,6 +1232,8 @@ namespace Arcane::Editor
         }
         DrawBanner();
         UpdateHighlightForViews();   // one BeginFrame per frame, before any view asks for rows (TE3-30)
+        if (Arcane::Text::HighlightCache* h = Highlight())   // TE4-12: null = no syntax service or cache yet: no marker folds
+            Arcane::Text::RefreshMarkerFolds(Model().folds, *h, Model().markerGeneration);
         m_view->Draw("##text", ImVec2(0.0f, 0.0f), ReadOnly());
         bool closeVerb = false;
         // AltGr held is text, never a chord (spec s5.5): no shared verb fires.

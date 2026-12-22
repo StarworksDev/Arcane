@@ -20,6 +20,7 @@
 #include "TextEditor/Document/TextFileIO.hpp"
 #include "TextEditor/TextActions.hpp"
 #include "TextEditor/TextSettings.hpp"
+#include "TextEditor/View/GutterOverlays.hpp"
 #include "TextEditor/View/TextAreaOverlays.hpp"
 #include "TextEditor/View/TextClipboard.hpp"
 #include "TextEditor/View/TextEditorView.hpp"
@@ -326,6 +327,7 @@ namespace Arcane::Editor
         // TE4-9: the text area's extras. Declared after m_model and m_view; attached in InitAfterLoad.
         // TE4-18 switches the indent width to the document's own indentation.
         TextAreaOverlay m_areaOverlay{ [] { return static_cast<std::uint32_t>(Arcane::Settings<TextSettings>().tabSize); } };
+        std::unique_ptr<FoldGutterOverlay> m_foldOverlay;   // TE4-12: created in InitAfterLoad (needs the model)
         Text::TextEncoding                m_encoding = Text::TextEncoding::Utf8;
         std::optional<Text::TextEncoding> m_forcedEncoding;   // the Reopen with Encoding choice
         TextReadOnlyReason                m_contentReadOnly = TextReadOnlyReason::None;
